@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "documd-visuals": {
+      "source": "markdown-viewer/skills",
+      "sourceType": "github",
+      "skillPath": "documd-visuals/SKILL.md",
+      "computedHash": "44c1a26ca70123210998e8bbfc59cc8bd0110994bc7e646504829fc83b50ecb4"
+    }
+  }
+}
