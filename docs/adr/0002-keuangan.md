@@ -8,9 +8,13 @@ Keuangan memegang uang untuk simulasi PT Panata Jaya Mandiri: anggaran, utang ve
 - **Payroll**: rekap per karyawan, cost center, dan komponen (pokok, tunjangan, lembur, komisi, potongan) plus total. Selisih total → `422 PAYROLL_TOTAL_MISMATCH`. Jurnal dua tahap: beban tenaga kerja per cost center lawan utang gaji saat rekap diterima, lalu pelunasan utang gaji ke kas saat bayar. Status hanya `POSTED` → `PAID`; gagal bayar tetap `POSTED` dengan `PaymentStatus` `FAILED`.
 - **Pembayaran**: satu mekanisme untuk keluar (vendor, payroll) dan masuk (customer). `Idempotency-Key` deterministik dari referensi bisnis; key sama + payload beda → `409`. Callback gagal masuk antrean retry dengan key sama.
 - **AP (SCM)**: utang vendor diakui saat invoice lolos *three-way match* kuantitas dan harga secara persis; selisih → `422`. Invoice dibayar penuh per invoice. HPP dicatat saat biaya produksi per order dipakai, bukan saat pencocokan invoice.
-- **AR (CRM)**: invoice dibuat saat sales order diterima. Jatuh tempo = tanggal invoice + termin dari sales order. Pembayaran sebagian mengurangi invoice terutama berdasarkan jatuh tempo. Bucket `0–30`, `31–60`, `61–90`, `>90` dihitung dari jatuh tempo. Status `ISSUED`, `PARTIALLY_PAID`, `PAID`; `OVERDUE` dihitung saat dibaca. CRM menerima ringkasan per customer per bucket.
+- **AR (CRM)**: invoice dibuat saat sales order berstatus `SHIPPED`. Jatuh tempo = tanggal invoice + termin dari sales order. Pembayaran sebagian mengurangi invoice terutama berdasarkan jatuh tempo. Bucket `0–30`, `31–60`, `61–90`, `>90` dihitung dari jatuh tempo. Status internal `ISSUED`, `PARTIALLY_PAID`, `PAID`; boundary callback `UNPAID`, `PARTIAL`, `PAID`; `OVERDUE` dihitung saat dibaca. CRM menerima ringkasan per customer per bucket.
 - **Aturan lintas**: uang `amount_minor` + `IDR`; `X-Request-ID`; error envelope tunggal; *audit log* append-only tanpa token.
 
 ## Belum diputus
 
-Kontrak dan endpoint `/v1`, format `payroll_run_id` dan `period`, deployment, data contoh, dan konfirmasi nominal reservasi dengan HRM.
+Format `payroll_run_id` dan `period`, deployment, data contoh, dan konfirmasi nominal reservasi dengan HRM masih terbuka.
+
+## Catatan koreksi 2026-11-24
+
+Pemicu invoice AR dikoreksi menjadi status `SHIPPED`. `PARTIALLY_PAID` adalah status internal; boundary callback memakai `PARTIAL`. Klaim bahwa kontrak dan endpoint `/v1` belum diputus dihapus; format `payroll_run_id` dan `period` masih terbuka. Alur tetap asumsi simulasi praktikum.

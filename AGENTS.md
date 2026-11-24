@@ -39,7 +39,9 @@ Perusahaan yang dipakai: **PT Panata Jaya Mandiri** (komponen otomotif, anak usa
 
 - Satu modul = satu database. **Dilarang** query atau join lintas database modul lain. Semua pertukaran data lewat HTTP REST `/v1`.
 - **Contract-first**: sebelum menulis handler, tulis kontraknya dulu — method, path, request/response JSON, status code, dan siapa pemanggilnya. Kontrak yang berubah wajib disinkronkan ke dokumen/laporan pada commit yang sama.
-- Fokus implementasi repo ini adalah Keuangan. Kontrak `/v1` hasil diskusi final tercatat di `../proposal-divisi/HASIL-DISKUSI-FINAL.md` bagian 2 — pakai sebagai sumber kebenaran method, path, dan status code; jangan mengarang field di luar kontrak itu. ADR `0002`–`0005` tetap berlaku untuk keputusan yang tidak bertentangan. Nominal `MaterialBudgetReservation` dan format `period`/`payroll_run_id` masih perlu sinkron dengan SCM dan HRM.
+- Fokus implementasi repo ini adalah Keuangan. Kontrak `/v1` hasil diskusi final tercatat di `../proposal-divisi/HASIL-DISKUSI-FINAL.md` bagian 2 — pakai sebagai sumber kebenaran method, path, dan status code; jangan mengarang field di luar kontrak itu. ADR `0002`–`0005` tetap berlaku untuk keputusan yang tidak bertentangan. Nominal `MaterialBudgetReservation` dan format `period`/`payroll_run_id` masih perlu sinkron dengan SCM dan HRM. Kesetaraan `run_id` = `payroll_run_id` = `batch_code` sudah dikunci di kontrak; format nilainya masih terbuka.
+- Permukaan endpoint Keuangan — 22 endpoint yang di-serve, 5 callback ke mitra, 16 idempotency key, dan pemetaan status — ada di `../proposal-divisi/API-ENDPOINT-MATRIX.md` bagian A–E (versi DOCX untuk pembaca manusia di `../proposal-divisi/API-ENDPOINT-MATRIX.docx`). Ringkasan ini hanya mencakup Keuangan dan batasnya dengan tiga mitra; sumber kebenaran tetap `../proposal-divisi/API-CONTRACT.md`.
+- Setiap endpoint mutasi uang (posting invoice, payment, adjustment) wajib idempoten lewat header `Idempotency-Key`; key sama + payload sama → response lama, payload beda → `409`. Daftar 16 key kanonik ada di matriks bagian C; `VendorDebitNote` memakai `vendor-debit-note:{complaint_id}`.
 - Uang selalu `integer` dalam satuan minor (rupiah tanpa desimal → `amount_minor`) plus field `currency` (`IDR`). Jangan pakai float untuk uang.
 - Setiap endpoint mutasi uang (posting invoice, payment, adjustment) wajib idempoten lewat header `Idempotency-Key`; key sama + payload sama → response lama, payload beda → `409`.
 - Waktu ISO-8601 UTC. Header `X-Request-ID` diteruskan ke modul lain dan dicatat di audit log.
@@ -113,7 +115,7 @@ Satu konteks: `GLOSSARY.md` dan `docs/adr/` di akar repo. Lihat `docs/agents/dom
 
 ### Hasil diskusi lintas divisi
 
-`../proposal-divisi/HASIL-DISKUSI-FINAL.md` mengunci kontrak dan proses bisnis empat divisi. Delta per proposal dan item yang masih terbuka ada di `../proposal-divisi/SINKRONISASI-4-DIVISI.md`; patch fokus Keuangan ada di `../proposal-divisi/PATCH-KEUANGAN.md`. Kosakata baru (`CustomerAdvance`, `CreditNote`, `VendorDebitNote`, `MaterialConsumption`, `ConsignmentStock`, `PeriodClose`, `PaymentStatus`, `OrderStatus`) ada di bagian 5 dokumen itu; `GLOSSARY.md` repo belum diperbarui.
+`../proposal-divisi/HASIL-DISKUSI-FINAL.md` mengunci kontrak dan proses bisnis empat divisi. Delta per proposal dan item yang masih terbuka ada di `../proposal-divisi/SINKRONISASI-4-DIVISI.md`; patch fokus Keuangan ada di `../proposal-divisi/PATCH-KEUANGAN.md`. Kosakata baru (`CustomerAdvance`, `CreditNote`, `VendorDebitNote`, `MaterialConsumption`, `ConsignmentStock`, `PeriodClose`, `PaymentStatus`, `OrderStatus`) ada di bagian 5 dokumen itu; `GLOSSARY.md` repo sudah mengikuti bagian 5 tersebut pada 2026-11-24 (13 istilah).
 
 ### MCP Google Drive
 
