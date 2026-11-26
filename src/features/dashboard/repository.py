@@ -8,7 +8,7 @@ import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
-from . import journal
+from shared import journal
 
 DB_PATH = Path(os.environ.get("FINANCE_DB", "data/finance.sqlite3"))
 

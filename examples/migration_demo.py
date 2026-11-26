@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from keuangan_manufaktur import migrate
+from shared import migrate
 
 
 def main() -> None:

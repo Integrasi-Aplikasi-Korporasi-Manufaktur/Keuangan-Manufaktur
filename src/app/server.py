@@ -12,13 +12,14 @@ import os
 import re
 import threading
 import uuid
-from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlparse
 
-from .order_to_cash import (
+from features.dashboard import DASHBOARD_PAGE
+from features.dashboard import repository as store
+from features.order_to_cash import (
     BusinessRuleError,
     allocate_payment,
     apply_credit_note,
@@ -26,15 +27,15 @@ from .order_to_cash import (
     check_credit,
     ppn_minor,
 )
-from .vendor_payroll import (
+from features.vendor_payroll import (
     consignment_recognition,
     po_total,
     reserve_budget,
     three_way_match,
     validate_payroll_total,
 )
-from . import journal, migrate, store
-from .journal import aging, balance_sheet, close_date, entry as journal_entry, line as journal_line, profit_loss
+from shared import journal, migrate
+from shared.journal import aging, balance_sheet, close_date, entry as journal_entry, line as journal_line, profit_loss
 
 CRM_CALLBACK_BASE = os.environ.get("CRM_CALLBACK_BASE", "http://127.0.0.1:8081")
 SCM_CALLBACK_BASE = os.environ.get("SCM_CALLBACK_BASE", "http://127.0.0.1:8082")
@@ -299,8 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
         if path == "/":
-            page = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"
-            self._send_html(page.read_text(encoding="utf-8"))
+            self._send_html(DASHBOARD_PAGE.read_text(encoding="utf-8"))
             return
         request_id = self._request_id()
         if self._client(request_id) is None:

@@ -6,9 +6,9 @@ Status: terimplementasi pada branch `feat/dashboard-mockup-usulan`. Tanggal: 202
 
 SQLite dipakai karena `pyproject.toml` tidak punya dependency, `AGENTS.md` menetapkan satu modul satu database dengan satu penulis, dan file lokal cukup untuk simulasi. PostgreSQL memerlukan server dan dependency baru, jadi tidak dipakai. SQLAlchemy dan Alembic juga tidak ditambahkan sekarang karena runner stdlib sudah cukup untuk file migrasi; bila berpindah ke PostgreSQL, Alembic dapat menggantikan runner dengan revisi baru.
 
-Berkas `data/finance.sqlite3` dibuat oleh runner migrasi saat `mock_api` diimpor dan diabaikan git. Seed berisi 10 entri jurnal dan 3 event *audit log* dari angka kanonik `examples/period_reports_demo.py`, antara lain saldo awal Kas `200000000`, Pendapatan `100000000`, HPP `62000000`, dan beban gaji `80218841` dalam satuan minor. Angka ini berasal dari fixture simulasi, bukan data PT Panata Jaya Mandiri yang sesungguhnya.
+Berkas `data/finance.sqlite3` dibuat oleh runner migrasi saat `app/server.py` diimpor dan diabaikan git. Seed berisi 10 entri jurnal dan 3 event *audit log* dari angka kanonik `examples/period_reports_demo.py`, antara lain saldo awal Kas `200000000`, Pendapatan `100000000`, HPP `62000000`, dan beban gaji `80218841` dalam satuan minor. Angka ini berasal dari fixture simulasi, bukan data PT Panata Jaya Mandiri yang sesungguhnya.
 
-`_journal()` dan `_audit()` di `mock_api.py` kini menulis ke state proses **dan** ke SQLite. Mutasi uang yang masuk lewat `POST /v1/invoices`, `/v1/payments`, `/v1/credit-notes`, dan endpoint lain dengan sendirinya muncul di dashboard. Dengan demikian jalur yang sama bisa menerima data asli saat kontrak mitra final.
+`_journal()` dan `_audit()` di `app/server.py` kini menulis ke state proses **dan** ke SQLite lewat `features/dashboard/repository.py`. Mutasi uang yang masuk lewat `POST /v1/invoices`, `/v1/payments`, `/v1/credit-notes`, dan endpoint lain dengan sendirinya muncul di dashboard. Dengan demikian jalur yang sama bisa menerima data asli saat kontrak mitra final.
 
 ### Skema awal
 
@@ -23,7 +23,7 @@ Uang memakai `INTEGER` satuan minor. Waktu memakai teks ISO-8601 UTC karena SQLi
 
 ### Menjalankan migrasi
 
-`migrations/0001_init.up.sql` dan `.down.sql` berisi DDL. `migrations/0002_seed_demo.up.sql` dan `.down.sql` berisi DML. Jalankan `uv run python -m keuangan_manufaktur.migrate up`, `status`, atau `down 0002_seed_demo`. File yang sudah dipakai tidak diedit; perubahan berikut dibuat sebagai versi baru. Database lokal dari sesi sebelum migrasi bersifat disposable dan dihapus sekali, setelah itu skema tidak diubah langsung.
+`migrations/0001_init.up.sql` dan `.down.sql` berisi DDL. `migrations/0002_seed_demo.up.sql` dan `.down.sql` berisi DML. Jalankan `uv run python -m shared.migrate up`, `status`, atau `down 0002_seed_demo`. File yang sudah dipakai tidak diedit; perubahan berikut dibuat sebagai versi baru. Database lokal dari sesi sebelum migrasi bersifat disposable dan dihapus sekali, setelah itu skema tidak diubah langsung.
 
 ## 2. Permukaan yang ditambahkan
 
@@ -69,6 +69,6 @@ Format yang disepakati: `amount_minor` integer, `currency` `IDR`, UTC ISO-8601, 
 
 PostgreSQL, autentikasi sungguhan, panel *aging* dan sisa anggaran, endpoint invoice baru, serta perubahan perilaku empat skrip `examples/` tidak masuk mockup ini.
 
-## 7. Struktur kode ke depan
+## 7. Struktur kode
 
-Berkas dashboard saat ini berada di `dashboard/index.html` dan `src/keuangan_manufaktur/{mock_api,store,migrate}.py`. Sesuai `AGENTS.md`, implementasi lanjutan dipindah per fitur ke `src/features/dashboard/` dengan `api.py`, `service.py`, `repository.py`, `__init__.py`, dan aset UI di folder fitur yang sama. `migrations/` tetap global. Pemindahan dilakukan satu fitur sekali dengan test yang menyertainya, bukan rename massal.
+Dashboard berada di `src/features/dashboard/`: `repository.py` untuk akses SQLite, `static/index.html` untuk UI, dan `__init__.py` untuk ekspor publik beserta lokasi halaman. Server yang menyajikan keduanya ada di `src/app/server.py`; runner migrasi dan aturan jurnal bersama ada di `src/shared/`. `migrations/` tetap global. Perubahan lanjut menambah `api.py` bila handler dashboard dipecah dari server pusat.

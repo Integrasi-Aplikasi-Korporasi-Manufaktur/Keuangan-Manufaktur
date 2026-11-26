@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"diterapkan: {', '.join(done) or 'tidak ada'}")
     elif command == "down":
         if len(args) != 2:
-            raise SystemExit("pakai: python -m keuangan_manufaktur.migrate down NNNN_nama")
+            raise SystemExit("pakai: python -m shared.migrate down NNNN_nama")
         print(f"dimundurkan: {down(args[1])}")
     elif command == "status":
         applied, pending = status()

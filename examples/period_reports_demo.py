@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from keuangan_manufaktur import mock_api
+from app import server as mock_api
 
 
 def call(

@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 os.environ["HRM_CALLBACK_BASE"] = "http://127.0.0.1:8083"
 
-from keuangan_manufaktur import mock_api  # noqa: E402
+from app import server as mock_api  # noqa: E402
 
 HRM_CALLS: list[dict[str, object]] = []
 

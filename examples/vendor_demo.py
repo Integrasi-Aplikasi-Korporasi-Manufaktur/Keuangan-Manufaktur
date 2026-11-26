@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 os.environ["SCM_CALLBACK_BASE"] = "http://127.0.0.1:8082"
 
-from keuangan_manufaktur import mock_api  # noqa: E402
+from app import server as mock_api  # noqa: E402
 
 SCM_CALLS: list[dict[str, object]] = []
 

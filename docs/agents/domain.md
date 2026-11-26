@@ -40,7 +40,7 @@ Repo multi-konteks (ditandai `GLOSSARY-MAP.md` di akar):
 
 ## Pola repo ini
 
-`AGENTS.md` menetapkan target feature-based: `src/features/<feature>/api.py` untuk handler HTTP, `service.py` untuk aturan bisnis, `repository.py` untuk akses SQLite, dan test di folder fitur yang sama. `src/shared/` hanya dipakai bila kode sudah digunakan minimal dua fitur. `migrations/`, `docs/adr/`, dan `GLOSSARY.md` tetap global. Saat mengeksplorasi fitur, baca folder fitur itu lebih dulu, lalu `shared/` bila ada dependency lintas fitur.
+`AGENTS.md` menetapkan target feature-based: `src/features/<feature>/service.py` untuk aturan bisnis, `repository.py` untuk akses SQLite, dan `api.py` bila handler HTTP sudah dipisah. Test berada di folder fitur yang sama. `src/shared/` hanya dipakai bila kode sudah digunakan minimal dua fitur. `migrations/`, `docs/adr/`, dan `GLOSSARY.md` tetap global. Saat mengeksplorasi fitur, baca folder fitur itu lebih dulu, lalu `shared/` bila ada dependency lintas fitur.
 
 ## Pakai vocabulary glossary
 

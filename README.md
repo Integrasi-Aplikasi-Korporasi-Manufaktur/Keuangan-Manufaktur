@@ -4,32 +4,34 @@ Modul Keuangan untuk tugas Integrasi Aplikasi Korporasi. Kontrak berasal dari `.
 
 ## Struktur proyek
 
-Kode baru mengikuti pola feature-based, diadaptasi dari [artikel ini](https://dev.to/hxnain619/why-i-switched-to-a-feature-based-folder-structure-and-why-you-should-too-3lpo) untuk Python:
+Kode mengikuti pola feature-based, diadaptasi dari [artikel ini](https://dev.to/hxnain619/why-i-switched-to-a-feature-based-folder-structure-and-why-you-should-too-3lpo) untuk Python:
 
 ```text
 src/
-├── app/                    # komposisi server dan routing
+├── app/
+│   ├── __init__.py         # entry point script
+│   └── server.py           # komposisi HTTP /oauth/token dan /v1
 ├── features/
-│   ├── order_to_cash/
-│   ├── vendor_payroll/
-│   ├── payroll/
-│   ├── period_close/
-│   └── dashboard/
-└── shared/                 # kode lintas fitur
+│   ├── order_to_cash/      # service.py, __init__.py
+│   ├── vendor_payroll/     # service.py, __init__.py
+│   └── dashboard/          # repository.py, static/index.html, __init__.py
+└── shared/
+    ├── journal.py
+    └── migrate.py
 migrations/                 # skema dan seed SQLite
 docs/adr/                   # keputusan arsitektur
 ```
 
-Mockup yang ada saat ini masih berada di `src/keuangan_manufaktur/`. Pemindahan ke `src/features/` dilakukan per fitur, bukan sekali rename. Detail aturan ada di `AGENTS.md` bagian "Struktur proyek".
+Fitur payroll dan period close belum memiliki folder sendiri; aturannya saat ini ada di `shared/journal.py` dan `app/server.py`. Detail aturan ada di `AGENTS.md` bagian "Struktur proyek".
 
 ## Migrasi database
 
 Skema dan seed SQLite berasal dari file migrasi, bukan DDL manual:
 
 ```bash
-uv run python -m keuangan_manufaktur.migrate up
-uv run python -m keuangan_manufaktur.migrate status
-uv run python -m keuangan_manufaktur.migrate down 0002_seed_demo
+uv run python -m shared.migrate up
+uv run python -m shared.migrate status
+uv run python -m shared.migrate down 0002_seed_demo
 ```
 
 Pasangan `.up.sql` dan `.down.sql` ada di `migrations/`. Database lokal berada di `data/finance.sqlite3` dan diabaikan git.
@@ -53,7 +55,7 @@ Slice mencakup cek kredit, DP, invoice, *credit note*, pembayaran maker–checke
 Jalankan server di `127.0.0.1:8080`:
 
 ```bash
-uv run python -m keuangan_manufaktur.mock_api
+uv run python -m app.server
 ```
 
-Buka `http://127.0.0.1:8080/` untuk dashboard simulasi. Login demo memakai `fin-demo` dan `demo`. Data jurnal dan *audit log* dibaca dari SQLite lewat `GET /v1/dashboard`; state transaksi lain tetap berada di memori proses dan hilang saat server dimatikan. Ini bukan implementasi final.
+Buka `http://127.0.0.1:8080/` untuk dashboard simulasi. Login demo memakai `fin-demo` dan `demo`. Data jurnal dan *audit log* dibaca dari SQLite lewat `GET /v1/dashboard`; state transaksi lain tetap berada di memori proses dan hilang saat server dimatikan. Entry point `keuangan-manufaktur` masih stub. Ini bukan implementasi final.

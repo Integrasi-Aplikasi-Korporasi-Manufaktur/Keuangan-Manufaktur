@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .order_to_cash import BusinessRuleError, ppn_minor
+from ..order_to_cash import BusinessRuleError, ppn_minor
 
 Item = dict[str, object]
 
