@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard Keuangan, simulasi</title>
+  <style>
+    :root {
+      --ink: #17252a;
+      --muted: #4f6269;
+      --line: #d3dcd9;
+      --paper: #f7f8f6;
+      --accent: #0f6b5c;
+      --error: #a4262c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 20px 48px; }
+    header { display: flex; flex-wrap: wrap; gap: 20px; align-items: end; justify-content: space-between; border-bottom: 2px solid var(--ink); padding-bottom: 16px; }
+    .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 13px; letter-spacing: 0.04em; }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); letter-spacing: -0.02em; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+    label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+    input {
+      min-height: 44px;
+      padding: 8px 10px;
+      border: 1px solid var(--muted);
+      border-radius: 4px;
+      color: var(--ink);
+      background: #fff;
+      font: inherit;
+      font-variant-numeric: tabular-nums;
+    }
+    button {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 18px;
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      cursor: pointer;
+    }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: end; margin: 24px 0; }
+    #state { margin: 0; color: var(--muted); font-size: 14px; }
+    #state.error { color: var(--error); }
+    .summary { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+    .summary > div { background: #fff; padding: 16px; }
+    .summary .figure { margin: 4px 0 0; font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .summary small { color: var(--muted); }
+    .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; margin-top: 28px; }
+    .panel { background: #fff; border: 1px solid var(--line); padding: 16px; }
+    .entry { border-bottom: 1px solid var(--line); padding: 10px 0; }
+    .entry:first-child { padding-top: 0; }
+    .entry h3 { margin: 0 0 6px; font-size: 14px; }
+    .entry h3 span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 5px 0; text-align: left; font-size: 14px; }
+    th { color: var(--muted); font-weight: 500; }
+    .num { text-align: right; }
+    .event { border-bottom: 1px solid var(--line); padding: 10px 0; font-size: 14px; }
+    .event:first-child { padding-top: 0; }
+    .event p { margin: 2px 0; overflow-wrap: anywhere; }
+    .event .who { color: var(--accent); font-weight: 600; }
+    .empty { color: var(--muted); }
+    footer { margin-top: 32px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 700px) {
+      .wrap { padding: 16px 12px 32px; }
+      header { align-items: start; }
+      header form, .controls form { width: 100%; }
+      header form label, .controls form label { flex: 1 1 140px; }
+      header form button, .controls form button { width: 100%; }
+      .summary { grid-template-columns: 1fr; }
+      .panels { grid-template-columns: 1fr; gap: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <p class="eyebrow">Simulasi praktikum, data seed SQLite</p>
+        <h1>Dashboard Keuangan</h1>
+      </div>
+      <form id="login">
+        <label>Client demo
+          <input name="client_id" value="fin-demo" autocomplete="username" required>
+        </label>
+        <label>Kunci demo
+          <input name="client_secret" type="password" value="demo" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Masuk</button>
+      </form>
+    </header>
+
+    <div class="controls">
+      <form id="filters">
+        <label>Periode jurnal
+          <input name="period" value="2026-11" inputmode="numeric" required>
+        </label>
+        <label>Sampai tanggal
+          <input name="as_of" type="date" value="2026-12-31" required>
+        </label>
+        <label>Batas audit
+          <input name="limit" type="number" min="1" max="200" value="20" required>
+        </label>
+        <button type="submit">Muat data</button>
+      </form>
+      <p id="state" role="status" aria-live="polite">Belum ada data dimuat.</p>
+    </div>
+
+    <section class="summary" aria-label="Ringkasan dari jurnal">
+      <div>
+        <small>Laba rugi periode</small>
+        <p class="figure" id="profit">tidak tersedia</p>
+      </div>
+      <div>
+        <small>Total aset</small>
+        <p class="figure" id="assets">tidak tersedia</p>
+      </div>
+      <div>
+        <small>Neraca seimbang</small>
+        <p class="figure" id="balanced">tidak tersedia</p>
+      </div>
+    </section>
+
+    <div class="panels">
+      <section class="panel" aria-labelledby="journal-title">
+        <h2 id="journal-title">Jurnal</h2>
+        <div id="journal"><p class="empty">Belum ada data dimuat.</p></div>
+      </section>
+      <section class="panel" aria-labelledby="audit-title">
+        <h2 id="audit-title">Audit log</h2>
+        <div id="audit"><p class="empty">Belum ada data dimuat.</p></div>
+      </section>
+    </div>
+
+    <footer>Nilai dalam satuan minor. Sumber: data seed dan mutasi mock pada database SQLite lokal.</footer>
+  </div>
+
+  <script>
+    const stateEl = document.getElementById("state");
+    const journalEl = document.getElementById("journal");
+    const auditEl = document.getElementById("audit");
+    let token = null;
+
+    const amount = value => new Intl.NumberFormat("id-ID").format(value) + " minor";
+
+    function node(tag, text, className) {
+      const element = document.createElement(tag);
+      if (text !== undefined) element.textContent = String(text);
+      if (className) element.className = className;
+      return element;
+    }
+
+    function clear(element, message) {
+      element.replaceChildren(node("p", message, "empty"));
+    }
+
+    async function request(path, options = {}) {
+      const response = await fetch(path, options);
+      const body = await response.json();
+      if (!response.ok) {
+        const detail = body.error || {};
+        throw new Error(`${detail.code || response.status}: ${detail.message || "permintaan gagal"} (${detail.request_id || "tanpa request id"})`);
+      }
+      return body;
+    }
+
+    function renderJournal(entries) {
+      if (!entries.length) {
+        clear(journalEl, "Tidak ada jurnal pada periode ini.");
+        return;
+      }
+      journalEl.replaceChildren();
+      for (const entry of entries) {
+        const block = node("article", undefined, "entry");
+        const heading = node("h3");
+        heading.append(node("span", entry.date), document.createTextNode(" " + entry.memo));
+        block.append(heading);
+        const table = node("table");
+        const body = node("tbody");
+        for (const line of entry.lines) {
+          const row = node("tr");
+          row.append(node("td", line.account));
+          row.append(node("td", line.debit ? amount(line.debit) : "0 minor", "num"));
+          row.append(node("td", line.credit ? amount(line.credit) : "0 minor", "num"));
+          body.append(row);
+        }
+        table.append(body);
+        block.append(table);
+        journalEl.append(block);
+      }
+    }
+
+    function renderAudit(events) {
+      if (!events.length) {
+        clear(auditEl, "Belum ada perubahan yang tercatat.");
+        return;
+      }
+      auditEl.replaceChildren();
+      for (const event of events) {
+        const block = node("article", undefined, "event");
+        block.append(node("p", `${event.who} mencatat ${event.what}`, "who"));
+        block.append(node("p", `sebelum: ${JSON.stringify(event.before)}`));
+        block.append(node("p", `sesudah: ${JSON.stringify(event.after)}`));
+        block.append(node("p", `request id: ${event.request_id}`));
+        auditEl.append(block);
+      }
+    }
+
+    function renderSummary(data) {
+      document.getElementById("profit").textContent = amount(data.profit_loss.profit_minor);
+      const assets = Object.values(data.balance_sheet.assets).reduce((sum, value) => sum + value, 0);
+      document.getElementById("assets").textContent = amount(assets);
+      document.getElementById("balanced").textContent = data.balance_sheet.balanced ? "ya" : "tidak";
+    }
+
+    async function load() {
+      stateEl.textContent = "Memuat data dari database...";
+      stateEl.className = "";
+      const params = new URLSearchParams(new FormData(document.getElementById("filters")));
+      try {
+        const data = await request(`/v1/dashboard?${params}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        renderSummary(data);
+        renderJournal(data.journal);
+        renderAudit(data.audit);
+        stateEl.textContent = `Data dimuat dari ${data.source}.`;
+      } catch (error) {
+        stateEl.textContent = error.message;
+        stateEl.className = "error";
+      }
+    }
+
+    document.getElementById("login").addEventListener("submit", async event => {
+      event.preventDefault();
+      stateEl.textContent = "Meminta token demo...";
+      stateEl.className = "";
+      const body = Object.fromEntries(new FormData(event.currentTarget));
+      try {
+        const result = await request("/oauth/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        token = result.access_token;
+        await load();
+      } catch (error) {
+        stateEl.textContent = error.message;
+        stateEl.className = "error";
+      }
+    });
+
+    document.getElementById("filters").addEventListener("submit", event => {
+      event.preventDefault();
+      if (!token) {
+        stateEl.textContent = "Masuk lebih dulu untuk mendapat token demo.";
+        stateEl.className = "error";
+        return;
+      }
+      load();
+    });
+  </script>
+</body>
+</html>

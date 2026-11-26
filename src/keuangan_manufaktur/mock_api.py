@@ -1,7 +1,7 @@
-"""Mockup order-to-cash: stdlib HTTP server, state in memory.
+"""Mockup order-to-cash: stdlib HTTP server.
 
-# ponytail: state, token, dan antrean callback berada di proses ini;
-# ganti dengan SQLite dan antrean nyata saat handler final ditulis.
+# ponytail: state, token, dan antrean callback masih di proses ini;
+# jurnal dan audit log juga dicatat ke SQLite lokal untuk dashboard.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import uuid
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -32,14 +33,15 @@ from .vendor_payroll import (
     three_way_match,
     validate_payroll_total,
 )
-from . import journal
+from . import journal, store
 from .journal import aging, balance_sheet, close_date, entry as journal_entry, line as journal_line, profit_loss
 
 CRM_CALLBACK_BASE = os.environ.get("CRM_CALLBACK_BASE", "http://127.0.0.1:8081")
 SCM_CALLBACK_BASE = os.environ.get("SCM_CALLBACK_BASE", "http://127.0.0.1:8082")
 HRM_CALLBACK_BASE = os.environ.get("HRM_CALLBACK_BASE", "http://127.0.0.1:8083")
-DEMO_CLIENTS = {"crm-kel7", "hrm-kel12", "scm-kel8"}
+DEMO_CLIENTS = {"crm-kel7", "hrm-kel12", "scm-kel8", "fin-demo"}
 LOCK = threading.Lock()
+store.init_db()
 TOKENS: dict[str, str] = {}
 STATE: dict[str, object] = {
     # ponytail:Exposure lama dari invoice lain dipakai sebagai fixture demo.
@@ -89,11 +91,14 @@ def _audit(who: str, what: str, before: object, after: object, request_id: str) 
                 "request_id": request_id,
             }
         )
+    store.append_audit(who, what, before, after, request_id)
 
 
 def _journal(period: str, posted_on: str, memo: str, lines: list[dict[str, object]]) -> None:
+    entry = journal_entry(period, posted_on, memo, lines)
     with LOCK:
-        STATE["journal"].append(journal_entry(period, posted_on, memo, lines))
+        STATE["journal"].append(entry)
+    store.append_journal(entry)
 
 
 def reopen_period(period: str, approval_ref: str) -> None:
@@ -152,6 +157,15 @@ class Handler(BaseHTTPRequestHandler):
         data = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+    def _send_html(self, html: str) -> None:
+        data = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -284,6 +298,10 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+        if path == "/":
+            page = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"
+            self._send_html(page.read_text(encoding="utf-8"))
+            return
         request_id = self._request_id()
         if self._client(request_id) is None:
             return
@@ -336,6 +354,15 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 invoices = dict(STATE["invoices"])
             self._send(200, aging(invoices, as_of))
+            return
+        if path == "/v1/dashboard":
+            period = query.get("period", [None])[0]
+            as_of = query.get("as_of", [_today()])[0]
+            try:
+                limit = max(1, min(int(query.get("limit", ["50"])[0]), 200))
+            except ValueError:
+                limit = 50
+            self._send(200, store.snapshot(period=period, as_of=as_of, limit=limit))
             return
         self._error(404, "NOT_FOUND", "Endpoint tidak ada", request_id)
 
