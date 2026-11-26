@@ -63,7 +63,8 @@ Dilarang `pip`, `python -m venv`, atau `python` sistem. Dependency baru hanya ka
 
 Perintah Git yang dapat meminta passphrase, PIN, OTP, atau kredensial dilarang dieksekusi agen. Termasuk `git push`, `pull`, `fetch`, `clone`, `ls-remote`, `submodule`, signed commit/tag, dan credential helper. Jika prompt muncul atau diharapkan, hentikan tanpa memasukkan apa pun dan laporkan perintah yang harus dijalankan pengguna.
 
-Repo masih scaffold: `src/keuangan_manufaktur/__init__.py` hanya stub.
+Repo memuat mockup empat slice berbasis stdlib: `order_to_cash.py`, `vendor_payroll.py`, dan `journal.py` berisi aturan murni; `mock_api.py` server HTTP berstate in-memory dengan jurnal, callback ke CRM/SCM/HRM, period close, dan laporan; `migrations/` berisi skema dan seed jurnal serta audit log, `store.py` read model SQLite, `dashboard/index.html` halaman simulasi yang dibaca lewat `GET /v1/dashboard`. `examples/{order_to_cash_demo,vendor_demo,payroll_demo,period_reports_demo}.py` sebagai empat jalankan-check dengan angka kanonik. Entry point `keuangan-manufaktur` masih stub; state transaksi mockup tidak persisten, jurnal dan audit log persisten di `data/finance.sqlite3`.
+Migrasi database wajib lewat pasangan berkas `migrations/NNNN_nama.up.sql` dan `.down.sql`, dijalankan dengan `uv run python -m keuangan_manufaktur.migrate up`. Runner mencatat versi di tabel `schema_migrations`. `store.py` dan modul lain dilarang membuat atau mengubah tabel secara langsung. Skema dan data seed berada di migrasi terpisah; file migrasi yang sudah dipakai tidak diedit, perubahan lanjut dibuat sebagai migrasi baru. Rollback memakai file `.down.sql` atau migrasi maju baru. SQLite dipakai untuk simulasi; bila berpindah ke PostgreSQL, evaluasi Alembic sebagai runner, bukan menulis DDL manual ke database.
 
 ## 4. Workflow wajib
 

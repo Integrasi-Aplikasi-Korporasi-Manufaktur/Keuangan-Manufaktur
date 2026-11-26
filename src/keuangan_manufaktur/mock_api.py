@@ -33,7 +33,7 @@ from .vendor_payroll import (
     three_way_match,
     validate_payroll_total,
 )
-from . import journal, store
+from . import journal, migrate, store
 from .journal import aging, balance_sheet, close_date, entry as journal_entry, line as journal_line, profit_loss
 
 CRM_CALLBACK_BASE = os.environ.get("CRM_CALLBACK_BASE", "http://127.0.0.1:8081")
@@ -41,7 +41,7 @@ SCM_CALLBACK_BASE = os.environ.get("SCM_CALLBACK_BASE", "http://127.0.0.1:8082")
 HRM_CALLBACK_BASE = os.environ.get("HRM_CALLBACK_BASE", "http://127.0.0.1:8083")
 DEMO_CLIENTS = {"crm-kel7", "hrm-kel12", "scm-kel8", "fin-demo"}
 LOCK = threading.Lock()
-store.init_db()
+migrate.up()
 TOKENS: dict[str, str] = {}
 STATE: dict[str, object] = {
     # ponytail:Exposure lama dari invoice lain dipakai sebagai fixture demo.

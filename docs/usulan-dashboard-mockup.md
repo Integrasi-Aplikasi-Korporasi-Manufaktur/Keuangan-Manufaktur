@@ -4,11 +4,26 @@ Status: terimplementasi pada branch `feat/dashboard-mockup-usulan`. Tanggal: 202
 
 ## 1. Keputusan database
 
-SQLite dipakai karena `pyproject.toml` tidak punya dependency, `AGENTS.md` menetapkan satu modul satu database dengan satu penulis, dan file lokal cukup untuk simulasi. PostgreSQL memerlukan server dan dependency baru, jadi tidak dipakai.
+SQLite dipakai karena `pyproject.toml` tidak punya dependency, `AGENTS.md` menetapkan satu modul satu database dengan satu penulis, dan file lokal cukup untuk simulasi. PostgreSQL memerlukan server dan dependency baru, jadi tidak dipakai. SQLAlchemy dan Alembic juga tidak ditambahkan sekarang karena runner stdlib sudah cukup untuk file migrasi; bila berpindah ke PostgreSQL, Alembic dapat menggantikan runner dengan revisi baru.
 
-Berkas `data/finance.sqlite3` dibuat otomatis oleh `store.init_db()` saat `mock_api` diimpor dan diabaikan git. Seed berisi 10 entri jurnal dan 3 event *audit log* dari angka kanonik `examples/period_reports_demo.py`, antara lain saldo awal Kas `200000000`, Pendapatan `100000000`, HPP `62000000`, dan beban gaji `80218841` dalam satuan minor. Angka ini berasal dari fixture simulasi, bukan data PT Panata Jaya Mandiri yang sesungguhnya.
+Berkas `data/finance.sqlite3` dibuat oleh runner migrasi saat `mock_api` diimpor dan diabaikan git. Seed berisi 10 entri jurnal dan 3 event *audit log* dari angka kanonik `examples/period_reports_demo.py`, antara lain saldo awal Kas `200000000`, Pendapatan `100000000`, HPP `62000000`, dan beban gaji `80218841` dalam satuan minor. Angka ini berasal dari fixture simulasi, bukan data PT Panata Jaya Mandiri yang sesungguhnya.
 
 `_journal()` dan `_audit()` di `mock_api.py` kini menulis ke state proses **dan** ke SQLite. Mutasi uang yang masuk lewat `POST /v1/invoices`, `/v1/payments`, `/v1/credit-notes`, dan endpoint lain dengan sendirinya muncul di dashboard. Dengan demikian jalur yang sama bisa menerima data asli saat kontrak mitra final.
+
+### Skema awal
+
+| Tabel | Isi | Batasan dan indeks |
+|---|---|---|
+| `journal_entries` | `id`, `period`, `posted_on`, `memo`, `created_at` | `period` dan `posted_on` CHECK format ISO, index `period` |
+| `journal_lines` | `id`, `entry_id`, `account`, `debit_minor`, `credit_minor` | FK ke `journal_entries` ON DELETE CASCADE, CHECK nonzero dan tidak debit serta kredit sekaligus, index `entry_id` |
+| `audit_events` | `id`, `who`, `what`, `before_json`, `after_json`, `request_id`, `created_at` | Index `request_id` dan `created_at` |
+| `schema_migrations` | `version`, `applied_at` | Dikelola runner, bukan domain Keuangan |
+
+Uang memakai `INTEGER` satuan minor. Waktu memakai teks ISO-8601 UTC karena SQLite tidak punya tipe timestamp; bila berpindah ke PostgreSQL, kolom ini diganti `TIMESTAMPTZ` lewat migrasi baru. Baris jurnal ternormalisasi, bukan disimpan sebagai JSON.
+
+### Menjalankan migrasi
+
+`migrations/0001_init.up.sql` dan `.down.sql` berisi DDL. `migrations/0002_seed_demo.up.sql` dan `.down.sql` berisi DML. Jalankan `uv run python -m keuangan_manufaktur.migrate up`, `status`, atau `down 0002_seed_demo`. File yang sudah dipakai tidak diedit; perubahan berikut dibuat sebagai versi baru. Database lokal dari sesi sebelum migrasi bersifat disposable dan dihapus sekali, setelah itu skema tidak diubah langsung.
 
 ## 2. Permukaan yang ditambahkan
 
@@ -44,10 +59,11 @@ Format yang disepakati: `amount_minor` integer, `currency` `IDR`, UTC ISO-8601, 
 ## 5. Verifikasi yang dijalankan
 
 - `uv run python examples/period_reports_demo.py`: `TEST DONE`.
+- `uv run python examples/migration_demo.py`: `TEST DONE`, membuktikan `up` dua versi, jumlah baris, dan `down` dua versi pada database sementara.
 - `GET /`: `200 text/html; charset=utf-8`, berisi `<h1>Dashboard Keuangan`.
-- `GET /v1/dashboard` dengan token: `200`, `source=sqlite-seed`, 20 entri jurnal, 5 event audit terbaru, `profit_minor=-83937682`, `balanced=True`. Tanpa token: `401`.
+- `GET /v1/dashboard` dengan token: `200`, `source=sqlite-migrations`, 20 entri jurnal, 5 event audit terbaru, `profit_minor=-83937682`, `balanced=True`. Tanpa token: `401`.
 - Browser WebKit: login memuat 20 entri jurnal dan 20 event audit; filter periode tanpa data menampilkan "Tidak ada jurnal pada periode ini."; submit sebelum login menampilkan "Masuk lebih dulu untuk mendapat token demo."; client salah menampilkan `UNAUTHORIZED` beserta `request_id`; Tab berhenti di input dengan outline 3 px; lebar 390 px tidak menimbulkan overflow; 0 error konsol.
-- Angka laba rugi di atas muncul setelah demo dijalankan, karena entri demo ikut tersimpan di SQLite. Database yang dihapus akan kembali ke seed.
+- Angka laba rugi di atas muncul setelah demo dijalankan, karena entri demo ikut tersimpan di SQLite. Database yang dihapus dibuat ulang oleh `migrate up` beserta seed.
 
 ## 6. Di luar scope
 
