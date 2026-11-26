@@ -6,7 +6,7 @@ Cara skills engineering membaca dokumentasi domain repo ini saat mengeksplorasi 
 
 - **`GLOSSARY.md`** di akar repo, atau
 - **`GLOSSARY-MAP.md`** di akar repo bila ada: file itu menunjuk ke satu `GLOSSARY.md` per konteks. Baca masing-masing yang relevan dengan topik.
-- **`docs/adr/`**: baca ADR yang menyentuh area yang akan disentuh. Di repo multi-konteks, cek juga `src/<context>/docs/adr/` untuk keputusan khusus konteks.
+- **`docs/adr/`**: baca ADR yang menyentuh area yang akan disentuh. Di repo multi-konteks, cek juga `src/features/<feature>/docs/adr/` untuk keputusan khusus fitur bila ada.
 
 Bila file-file itu belum ada, **lanjut tanpa memberi tahu**. Jangan menandai ketiadaannya; jangan menyarankan pembuatannya di awal. Skill `/domain-modeling` (lewat `/grill-with-docs` dan `/improve-codebase-architecture`) membuatnya secara bertahap saat istilah atau keputusan benar-benar terselesaikan.
 
@@ -37,6 +37,10 @@ Repo multi-konteks (ditandai `GLOSSARY-MAP.md` di akar):
         ├── GLOSSARY.md
         └── docs/adr/
 ```
+
+## Pola repo ini
+
+`AGENTS.md` menetapkan target feature-based: `src/features/<feature>/api.py` untuk handler HTTP, `service.py` untuk aturan bisnis, `repository.py` untuk akses SQLite, dan test di folder fitur yang sama. `src/shared/` hanya dipakai bila kode sudah digunakan minimal dua fitur. `migrations/`, `docs/adr/`, dan `GLOSSARY.md` tetap global. Saat mengeksplorasi fitur, baca folder fitur itu lebih dulu, lalu `shared/` bila ada dependency lintas fitur.
 
 ## Pakai vocabulary glossary
 

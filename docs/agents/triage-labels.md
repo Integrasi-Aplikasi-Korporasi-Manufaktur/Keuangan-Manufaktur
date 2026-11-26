@@ -12,4 +12,6 @@ Skills memakai lima peran triage kanonik. File ini memetakan peran itu ke string
 
 Bila sebuah skill menyebut peran (misalnya "pasang label triage AFK-ready"), pakai string label yang sesuai dari tabel ini.
 
+Label tidak berubah saat kode dipindah ke pola `src/features/<feature>/`. Untuk issue feature-based, sertakan path fitur di body agar label `ready-for-agent` tidak ambigu.
+
 Ubah kolom "Label di tracker kita" bila vocabularinya berbeda.

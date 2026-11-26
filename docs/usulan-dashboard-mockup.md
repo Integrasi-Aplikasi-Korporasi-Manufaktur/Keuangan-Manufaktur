@@ -68,3 +68,7 @@ Format yang disepakati: `amount_minor` integer, `currency` `IDR`, UTC ISO-8601, 
 ## 6. Di luar scope
 
 PostgreSQL, autentikasi sungguhan, panel *aging* dan sisa anggaran, endpoint invoice baru, serta perubahan perilaku empat skrip `examples/` tidak masuk mockup ini.
+
+## 7. Struktur kode ke depan
+
+Berkas dashboard saat ini berada di `dashboard/index.html` dan `src/keuangan_manufaktur/{mock_api,store,migrate}.py`. Sesuai `AGENTS.md`, implementasi lanjutan dipindah per fitur ke `src/features/dashboard/` dengan `api.py`, `service.py`, `repository.py`, `__init__.py`, dan aset UI di folder fitur yang sama. `migrations/` tetap global. Pemindahan dilakukan satu fitur sekali dengan test yang menyertainya, bukan rename massal.

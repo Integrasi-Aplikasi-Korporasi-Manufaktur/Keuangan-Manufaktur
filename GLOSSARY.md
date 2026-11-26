@@ -55,3 +55,7 @@ _Avoid_: tutup bulan, finalize bulan
 **ThreeWayMatch**:
 Pencocokan eksak kuantitas dan harga antara purchase order, *goods receipt*, dan tagihan supplier.
 _Avoid_: rekonsiliasi supplier, pencocokan invoice
+
+## Struktur dan istilah
+
+`GLOSSARY.md` tetap di akar repo walaupun kode bergerak ke pola feature-based di `src/features/` (lihat `AGENTS.md` bagian "Struktur proyek"). Istilah di sini lintas fitur; nama fitur boleh memakai istilah ini, bukan mengganti definisinya.

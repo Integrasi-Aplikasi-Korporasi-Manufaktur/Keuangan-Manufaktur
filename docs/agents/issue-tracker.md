@@ -13,6 +13,7 @@ Issue dan spesifikasi repo ini disimpan sebagai GitHub Issues. Semua operasi mem
 - **Komentar**: `gh issue comment <number> --body "..."`
 - **Pasang / lepas label**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Tutup**: posting alasannya lewat `gh issue comment <number> --body "..."`, lalu `gh issue close <number>`. Pada issue yang sudah tertutup, `gh issue close --comment` membuang komentar dan tetap keluar 0.
+- **Nama fitur**: issue implementasi menyebut target `src/features/<feature>/` bila sudah ditentukan. Bila belum, pakai nama domain dari `GLOSSARY.md`.
 
 Repo ditentukan dari `git remote -v`; `gh` otomatis mendeteksinya bila dijalankan di dalam clone.
 

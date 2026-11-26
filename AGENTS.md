@@ -63,8 +63,32 @@ Dilarang `pip`, `python -m venv`, atau `python` sistem. Dependency baru hanya ka
 
 Perintah Git yang dapat meminta passphrase, PIN, OTP, atau kredensial dilarang dieksekusi agen. Termasuk `git push`, `pull`, `fetch`, `clone`, `ls-remote`, `submodule`, signed commit/tag, dan credential helper. Jika prompt muncul atau diharapkan, hentikan tanpa memasukkan apa pun dan laporkan perintah yang harus dijalankan pengguna.
 
-Repo memuat mockup empat slice berbasis stdlib: `order_to_cash.py`, `vendor_payroll.py`, dan `journal.py` berisi aturan murni; `mock_api.py` server HTTP berstate in-memory dengan jurnal, callback ke CRM/SCM/HRM, period close, dan laporan; `migrations/` berisi skema dan seed jurnal serta audit log, `store.py` read model SQLite, `dashboard/index.html` halaman simulasi yang dibaca lewat `GET /v1/dashboard`. `examples/{order_to_cash_demo,vendor_demo,payroll_demo,period_reports_demo}.py` sebagai empat jalankan-check dengan angka kanonik. Entry point `keuangan-manufaktur` masih stub; state transaksi mockup tidak persisten, jurnal dan audit log persisten di `data/finance.sqlite3`.
+Repo memuat mockup empat slice berbasis stdlib: `order_to_cash.py`, `vendor_payroll.py`, dan `journal.py` berisi aturan murni; `mock_api.py` server HTTP berstate in-memory dengan jurnal, callback ke CRM/SCM/HRM, period close, dan laporan; `migrations/` berisi skema dan seed jurnal serta audit log, `store.py` read model SQLite, `dashboard/index.html` halaman simulasi yang dibaca lewat `GET /v1/dashboard`. `examples/{order_to_cash_demo,vendor_demo,payroll_demo,period_reports_demo,migration_demo}.py` sebagai jalankan-check dengan angka kanonik dan uji migrasi. Entry point `keuangan-manufaktur` masih stub; state transaksi mockup tidak persisten, jurnal dan audit log persisten di `data/finance.sqlite3`.
 Migrasi database wajib lewat pasangan berkas `migrations/NNNN_nama.up.sql` dan `.down.sql`, dijalankan dengan `uv run python -m keuangan_manufaktur.migrate up`. Runner mencatat versi di tabel `schema_migrations`. `store.py` dan modul lain dilarang membuat atau mengubah tabel secara langsung. Skema dan data seed berada di migrasi terpisah; file migrasi yang sudah dipakai tidak diedit, perubahan lanjut dibuat sebagai migrasi baru. Rollback memakai file `.down.sql` atau migrasi maju baru. SQLite dipakai untuk simulasi; bila berpindah ke PostgreSQL, evaluasi Alembic sebagai runner, bukan menulis DDL manual ke database.
+
+### Struktur proyek
+
+Struktur baru mengikuti pola feature-based dari [artikel ini](https://dev.to/hxnain619/why-i-switched-to-a-feature-based-folder-structure-and-why-you-should-too-3lpo), disesuaikan dengan Python bukan React:
+
+```text
+src/
+├── app/                    # komposisi server dan routing /oauth/token, /v1
+├── features/
+│   ├── order_to_cash/      # api.py, service.py, repository.py, __init__.py, tests/
+│   ├── vendor_payroll/
+│   ├── payroll/
+│   ├── period_close/
+│   └── dashboard/          # endpoint dan aset UI dashboard
+└── shared/                 # uang, waktu, error, auth yang dipakai minimal dua fitur
+migrations/                 # skema global, bukan per fitur
+docs/adr/                   # keputusan lintas fitur
+```
+
+- Fitur baru meletakkan handler HTTP di `api.py`, aturan bisnis di `service.py`, akses SQLite di `repository.py`, dan test di folder fitur itu. Ekspor publik lewat `__init__.py` feature.
+- `shared/` hanya untuk kode yang sudah dipakai minimal dua fitur. Jangan taruh helper untuk kebutuhan hypothetical di sana.
+- `migrations/` tetap global karena aturan satu modul satu database. DDL dan DML tidak dipindah ke folder fitur.
+- `GLOSSARY.md`, `docs/adr/`, dan `docs/agents/` tetap di akar karena berisi vocabulary dan keputusan lintas fitur.
+- File mockup lama di `src/keuangan_manufaktur/` belum dipindah. Saat dipindah, lakukan per fitur dengan test yang menyertainya, bukan rename massal.
 
 ## 4. Workflow wajib
 
