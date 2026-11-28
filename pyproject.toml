@@ -7,7 +7,13 @@ authors = [
     { name = "kappa", email = "primarizkiahmad.h@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.165.0",
+    "psycopg[binary]>=3.3.9",
+    "sqlalchemy>=2.1.9",
+    "uvicorn[standard]>=0.55.0",
+]
 
 [project.scripts]
 keuangan-manufaktur = "app:main"
@@ -18,3 +24,9 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = ["app", "features", "shared"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
