@@ -1,10 +1,10 @@
 # Mockup dashboard Keuangan
 
-Status: terimplementasi pada branch `feat/dashboard-mockup-usulan`. Tanggal: 2026-11-26.
+Status: mockup historis. Stack yang menggantikannya diputuskan di [ADR 0006](adr/0006-stack-postgres-fastapi-vue.md) dan [ADR 0007](adr/0007-kepemilikan-data-dan-persistensi.md); dokumen ini menjelaskan kondisi sebelum cutover. Tanggal: 2026-11-26.
 
 ## 1. Keputusan database
 
-SQLite dipakai karena `pyproject.toml` tidak punya dependency, `AGENTS.md` menetapkan satu modul satu database dengan satu penulis, dan file lokal cukup untuk simulasi. PostgreSQL memerlukan server dan dependency baru, jadi tidak dipakai. SQLAlchemy dan Alembic juga tidak ditambahkan sekarang karena runner stdlib sudah cukup untuk file migrasi; bila berpindah ke PostgreSQL, Alembic dapat menggantikan runner dengan revisi baru.
+SQLite dipakai karena `pyproject.toml` tidak punya dependency, `AGENTS.md` menetapkan satu modul satu database dengan satu penulis, dan file lokal cukup untuk simulasi. PostgreSQL memerlukan server dan dependency baru, jadi tidak dipakai. SQLAlchemy dan Alembic juga tidak ditambahkan sekarang karena runner stdlib sudah cukup untuk file migrasi; bila berpindah ke PostgreSQL, Alembic dapat menggantikan runner dengan revisi baru. Catatan 2026-11-29: keputusan ini berlaku untuk mockup; ADR 0006 memilih PostgreSQL 18 + Alembic untuk implementasi.
 
 Berkas `data/finance.sqlite3` dibuat oleh runner migrasi saat `app/server.py` diimpor dan diabaikan git. Seed berisi 10 entri jurnal dan 3 event *audit log* dari angka kanonik `examples/period_reports_demo.py`, antara lain saldo awal Kas `200000000`, Pendapatan `100000000`, HPP `62000000`, dan beban gaji `80218841` dalam satuan minor. Angka ini berasal dari fixture simulasi, bukan data PT Panata Jaya Mandiri yang sesungguhnya.
 

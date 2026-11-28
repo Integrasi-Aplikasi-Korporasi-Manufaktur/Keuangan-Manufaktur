@@ -48,6 +48,7 @@ Perusahaan yang dipakai: **PT Panata Jaya Mandiri** (komponen otomotif, anak usa
 - Error selalu satu bentuk: `{"error": {"code": "...", "message": "...", "request_id": "..."}}`. `400` payload salah, `401`/`403` auth, `404` entitas tidak ada, `409` konflik/idempotensi, `422` aturan bisnis gagal.
 - Auth antar-modul: `Authorization: Bearer <token>`; kredensial demo, jangan bikin klaim siap produksi.
 - Semua perubahan saldo/status uang masuk **audit log append-only** (who, what, before, after, request id). Audit log tidak boleh menyimpan token.
+- Kepemilikan data dan urutan persistensi ada di ADR `0007`: milik Keuangan, cermin mitra, turunan. Laporan turunan tidak disimpan.
 
 ## 3. Stack dan perintah
 
@@ -63,8 +64,21 @@ Dilarang `pip`, `python -m venv`, atau `python` sistem. Dependency baru hanya ka
 
 Perintah Git yang dapat meminta passphrase, PIN, OTP, atau kredensial dilarang dieksekusi agen. Termasuk `git push`, `pull`, `fetch`, `clone`, `ls-remote`, `submodule`, signed commit/tag, dan credential helper. Jika prompt muncul atau diharapkan, hentikan tanpa memasukkan apa pun dan laporkan perintah yang harus dijalankan pengguna.
 
+### Target stack (ADR 0006, belum diimplementasi)
+
+Deliverable bergeser dari prototipe menjadi aplikasi yang dipanggil *live* oleh tiga divisi lain. Keputusan lengkap beserta alternatif yang ditolak ada di [`docs/adr/0006-stack-postgres-fastapi-vue.md`](docs/adr/0006-stack-postgres-fastapi-vue.md).
+
+- PostgreSQL 18 via Docker Compose; SQLite hanya untuk prototipe lama sampai cutover.
+- FastAPI + SQLAlchemy 2.0 + Alembic. `shared/migrate.py` dihapus saat cutover; tidak ada dua runner migrasi.
+- Vue 3 + Vite + TypeScript di `web/`; `web/dist/` disajikan FastAPI, tanpa CORS.
+- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint.
+- Kontrak tetap `../proposal-divisi/API-CONTRACT.md`; OpenAPI FastAPI dijaga test paritas.
+- LAN utama, internet cadangan; callback base dari environment, bukan `127.0.0.1`.
+
+### Kondisi sekarang
+
 Repo memuat mockup empat slice berbasis stdlib setelah refaktor feature-based: `features/order_to_cash/service.py` dan `features/vendor_payroll/service.py` berisi aturan murni; `app/server.py` server HTTP berstate in-memory dengan jurnal, callback ke CRM/SCM/HRM, period close, dan laporan; `migrations/` berisi skema dan seed jurnal serta audit log; `features/dashboard/repository.py` read model SQLite dan `features/dashboard/static/index.html` halaman simulasi yang dibaca lewat `GET /v1/dashboard`. `shared/journal.py` berisi aturan jurnal bersama dan `shared/migrate.py` runner migrasi. `examples/{order_to_cash_demo,vendor_demo,payroll_demo,period_reports_demo,migration_demo}.py` sebagai jalankan-check dengan angka kanonik dan uji migrasi. Entry point `keuangan-manufaktur` masih stub; state transaksi mockup tidak persisten, jurnal dan audit log persisten di `data/finance.sqlite3`.
-Migrasi database wajib lewat pasangan berkas `migrations/NNNN_nama.up.sql` dan `.down.sql`, dijalankan dengan `uv run python -m shared.migrate up`. Runner mencatat versi di tabel `schema_migrations`. `features/dashboard/repository.py` dan modul lain dilarang membuat atau mengubah tabel secara langsung. Skema dan data seed berada di migrasi terpisah; file migrasi yang sudah dipakai tidak diedit, perubahan lanjut dibuat sebagai migrasi baru. Rollback memakai file `.down.sql` atau migrasi maju baru. SQLite dipakai untuk simulasi; bila berpindah ke PostgreSQL, evaluasi Alembic sebagai runner, bukan menulis DDL manual ke database.
+Migrasi database wajib lewat pasangan berkas `migrations/NNNN_nama.up.sql` dan `.down.sql`, dijalankan dengan `uv run python -m shared.migrate up`. Runner mencatat versi di tabel `schema_migrations`. `features/dashboard/repository.py` dan modul lain dilarang membuat atau mengubah tabel secara langsung. Skema dan data seed berada di migrasi terpisah; file migrasi yang sudah dipakai tidak diedit, perubahan lanjut dibuat sebagai migrasi baru. Rollback memakai file `.down.sql` atau migrasi maju baru. SQLite dipakai untuk simulasi. Perpindahan ke PostgreSQL dan Alembic sudah diputuskan di ADR 0006; runner `shared/migrate.py` dan migrasi SQL dihapus saat cutover, dan DDL manual di luar Alembic tetap dilarang.
 
 ### Struktur proyek
 
@@ -82,7 +96,18 @@ migrations/                 # skema global, bukan per fitur
 docs/adr/                   # keputusan lintas fitur
 ```
 
-- Fitur baru meletakkan handler HTTP di `api.py`, aturan bisnis di `service.py`, akses SQLite di `repository.py`, dan test di folder fitur itu. Ekspor publik lewat `__init__.py` feature.
+- Fitur baru meletakkan handler HTTP di `api.py`, aturan bisnis di `service.py`, akses database di `repository.py`, dan test di folder fitur itu. Ekspor publik lewat `__init__.py` feature.
+- Target struktur setelah cutover (ADR 0006):
+
+```text
+src/
+├── app/                    # main.py: komposisi FastAPI
+├── features/<slice>/       # api.py, service.py, repository.py, models.py, schemas.py
+└── shared/                 # db.py, auth.py, money.py, errors.py, journal.py
+migrations/                 # revisi Alembic, global
+web/                        # Vue 3 + Vite + TypeScript
+```
+
 - Handler HTTP saat ini masih terpusat di `app/server.py`. Pemecahan per endpoint ke `api.py` tiap fitur menyusul.
 - `shared/` hanya untuk kode yang sudah dipakai minimal dua fitur. Jangan taruh helper untuk kebutuhan hypothetical di sana.
 - `migrations/` tetap global karena aturan satu modul satu database. DDL dan DML tidak dipindah ke folder fitur.
@@ -94,7 +119,7 @@ docs/adr/                   # keputusan lintas fitur
 1. **Baca skill dulu.** Muat `skill://` yang relevan sebelum menulis solusi: `karpathy-guidelines` untuk perubahan bedah, `antislop` untuk UI/teks, `j-space` untuk tugas multi-langkah. Untuk kerja kontrak API, baca bagian kode dan dokumen yang ada — jangan menebak perilaku dari nama endpoint.
 2. **Tulis todo list low-level.** Pecah pekerjaan menjadi item konkret: nama file, fungsi/endpoint, bentuk payload, batasan. Pakai tool `todo`; rencana abstrak ("rapikan integrasi") bukan todo.
 3. **Implementasi bedah.** Sentuh hanya baris yang perlu. Hapus kode mati saat cutover; tanpa alias kompatibilitas. Abstraksi baru hanya kalau ada dua pemakai nyata.
-4. **Verifikasi jalur yang berubah.** Jalankan server lalu `curl` endpoint yang berubah, atau skrip uji yang menyentuh alur itu; untuk alur lintas modul, jalankan stub modul lawan dan buktikan request/response-nya. Exit code 0 tanpa observasi bukan bukti.
+4. **Verifikasi jalur yang berubah.** Jalankan server lalu `curl` endpoint yang berubah, atau skrip uji yang menyentuh alur itu; untuk alur lintas modul, jalankan stub modul lawan dan buktikan request/response-nya. Perubahan kontrak juga menjalankan test paritas OpenAPI. Exit code 0 tanpa observasi bukan bukti.
 5. **Commit atomik.** Satu commit = satu unit logis, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`). Jangan campur fitur dengan perbaikan dokumen. Dilarang `git push`, termasuk `git push --force`; remote SSH hanya dipakai untuk mengidentifikasi repo, bukan untuk publish.
 
 Selesai berarti: perilaku yang diminta bekerja end-to-end, kontrak tersinkron, verifikasi dijalankan, tidak ada file scratch, dan `AGENTS.md` tetap menggambarkan kondisi repo yang sebenarnya.
@@ -105,7 +130,7 @@ Selesai berarti: perilaku yang diminta bekerja end-to-end, kontrak tersinkron, v
 - Istilah teknis yang lazim dipakai dalam Inggris tetap Inggris, italic di prosa: *idempotency key*, *goods receipt*, *audit log*, *aging*.
 - Tanpa dwibahasa dalam satu frasa (`piutang (accounts receivable)` dilarang).
 - Bukti berupa angka, status code, atau kutipan respons — bukan kata sifat. Dilarang memakai "regresi" untuk menyebut penurunan nilai; tulis penurunan.
-- Jangan menambah klaim kesiapan produksi. Ini simulasi praktikum: kredensial demo, SQLite lokal, satu penulis.
+- Jangan menambah klaim kesiapan produksi. Ini simulasi praktikum: kredensial demo, satu penulis, skema yang masih berevolusi. PostgreSQL 18 di ADR 0006 bukan klaim kesiapan produksi.
 
 ## 6. Referensi
 
