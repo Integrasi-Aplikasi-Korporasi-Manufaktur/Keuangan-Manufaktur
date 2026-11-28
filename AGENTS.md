@@ -121,6 +121,7 @@ web/                        # Vue 3 + Vite + TypeScript
 3. **Implementasi bedah.** Sentuh hanya baris yang perlu. Hapus kode mati saat cutover; tanpa alias kompatibilitas. Abstraksi baru hanya kalau ada dua pemakai nyata.
 4. **Verifikasi jalur yang berubah.** Jalankan server lalu `curl` endpoint yang berubah, atau skrip uji yang menyentuh alur itu; untuk alur lintas modul, jalankan stub modul lawan dan buktikan request/response-nya. Perubahan kontrak juga menjalankan test paritas OpenAPI. Exit code 0 tanpa observasi bukan bukti.
 5. **Commit atomik.** Satu commit = satu unit logis, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`). Jangan campur fitur dengan perbaikan dokumen. Dilarang `git push`, termasuk `git push --force`; remote SSH hanya dipakai untuk mengidentifikasi repo, bukan untuk publish.
+6. **Pull request menutup ticket.** Deskripsi PR wajib memuat baris penutup untuk setiap issue yang diselesaikan: `Closes #<n>` (`Fixes` dan `Resolves` juga diterima, tidak case-sensitive). Satu baris per issue. Tanpa kata kunci itu GitHub tidak menutup ticket otomatis saat PR di-merge. Jangan menutup issue secara manual selama PR-nya masih terbuka.
 
 Selesai berarti: perilaku yang diminta bekerja end-to-end, kontrak tersinkron, verifikasi dijalankan, tidak ada file scratch, dan `AGENTS.md` tetap menggambarkan kondisi repo yang sebenarnya.
 
