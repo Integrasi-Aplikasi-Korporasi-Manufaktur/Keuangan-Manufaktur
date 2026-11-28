@@ -1,0 +1,108 @@
+"""Token per divisi dan dashboard JSON dari PostgreSQL."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.main import app
+from shared.db import engine
+
+client = TestClient(app)
+DIVISIONS = ["crm-kel7", "scm-kel8", "hrm-kel12", "fin-demo"]
+
+
+def bearer(client_id: str, secret: str = "demo") -> dict[str, str]:
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": secret})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.mark.parametrize("client_id", DIVISIONS)
+def test_each_division_gets_scoped_token(client_id: str) -> None:
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["token_type"] == "Bearer"
+    assert body["expires_in"] == 3600
+    assert "dashboard:read" in body["scope"].split(",")
+
+
+def test_wrong_secret_and_unknown_client_are_401() -> None:
+    wrong = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "salah"})
+    unknown = client.post("/oauth/token", json={"client_id": "tidak-ada", "client_secret": "demo"})
+    assert wrong.status_code == 401
+    assert unknown.status_code == 401
+    assert wrong.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_dashboard_requires_token() -> None:
+    response = client.get("/v1/dashboard")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_dashboard_rejects_missing_scope() -> None:
+    headers = bearer("crm-kel7")
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE api_clients SET scopes = 'ar:write' WHERE client_id = 'crm-kel7'")
+        )
+    try:
+        response = client.get("/v1/dashboard", headers=headers)
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "FORBIDDEN"
+    finally:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE api_clients SET scopes = 'dashboard:read,ar:write'"
+                    " WHERE client_id = 'crm-kel7'"
+                )
+            )
+
+
+def seed_ledger() -> None:
+    with engine.begin() as connection:
+        entry_id = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES ('2026-01', '2026-01-01', 'saldo awal') RETURNING id"
+            )
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor) VALUES"
+                " (:id, 'Kas', 200000000, 0), (:id, 'Persediaan', 100000000, 0),"
+                " (:id, 'Ekuitas', 0, 300000000)"
+            ),
+            {"id": entry_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES ('fin-demo', 'seed', '{}', '{\"amount_minor\": 300000000}', 'seed-1')"
+            )
+        )
+
+
+def test_dashboard_shape_and_numbers() -> None:
+    seed_ledger()
+    body = client.get("/v1/dashboard", headers=bearer("fin-demo"), params={"period": "2026-01"}).json()
+
+    assert set(body) == {"journal", "audit", "profit_loss", "balance_sheet"}
+    assert body["journal"][0]["lines"][0] == {"account": "Kas", "debit": 200000000, "credit": 0}
+    assert body["audit"][0]["request_id"] == "seed-1"
+    assert body["profit_loss"]["profit_minor"] == 0
+    assert body["balance_sheet"]["total_assets_minor"] == 300000000
+    assert body["balance_sheet"]["total_liabilities_equity_minor"] == 300000000
+
+
+def test_dashboard_survives_engine_restart() -> None:
+    seed_ledger()
+    headers = bearer("fin-demo")
+    before = client.get("/v1/dashboard", headers=headers).json()
+    engine.dispose()
+    after = client.get("/v1/dashboard", headers=headers).json()
+    assert after == before

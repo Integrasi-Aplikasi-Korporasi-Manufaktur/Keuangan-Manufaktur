@@ -78,7 +78,7 @@ Fondasi runtime sudah berjalan: `compose.yaml` menyalakan PostgreSQL 18 dan API 
 - PostgreSQL 18 via Docker Compose; SQLite hanya untuk prototipe lama sampai cutover.
 - FastAPI + SQLAlchemy 2.0 + Alembic. `shared/migrate.py` dihapus saat cutover; tidak ada dua runner migrasi.
 - Vue 3 + Vite + TypeScript di `web/`; `web/dist/` disajikan FastAPI, tanpa CORS.
-- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint.
+- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint. Klien demo: `crm-kel7`, `scm-kel8`, `hrm-kel12`, `fin-demo`; secret `demo`; semua punya `dashboard:read`, masing-masing ditambah `ar:write`/`ap:write`/`payroll:write`, dan `fin-demo` memegang semua scope plus `internal:write`.
 - Kontrak tetap `../proposal-divisi/API-CONTRACT.md`; OpenAPI FastAPI dijaga test paritas.
 - LAN utama, internet cadangan; callback base dari environment, bukan `127.0.0.1`.
 

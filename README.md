@@ -42,6 +42,14 @@ docker compose run --rm api uv run alembic upgrade head
 
 Port 5432 tidak dipublish ke host; pytest berjalan di dalam Compose terhadap database `keuangan_test`. Perubahan skema aplikasi baru hanya lewat revisi Alembic di `migrations/versions/`.
 
+Autentikasi demo: tukar `client_id`/`client_secret` (`demo`) di `/oauth/token`, lalu kirim token sebagai Bearer. Klien: `crm-kel7`, `scm-kel8`, `hrm-kel12`, `fin-demo`.
+
+```bash
+TOKEN=$(curl -sS -X POST http://127.0.0.1:8000/oauth/token -H 'Content-Type: application/json' \
+  -d '{"client_id":"fin-demo","client_secret":"demo"}' | jq -r .access_token)
+curl -sS http://127.0.0.1:8000/v1/dashboard -H "Authorization: Bearer $TOKEN"
+```
+
 Fitur payroll dan period close belum memiliki folder sendiri; aturannya saat ini ada di `shared/journal.py` dan `app/server.py`. Detail aturan ada di `AGENTS.md` bagian "Struktur proyek".
 
 Target struktur setelah cutover: `app/main.py`, `features/<slice>/{api,service,repository,models,schemas}.py`, `shared/{db,auth,money,errors,journal}.py`, `migrations/` revisi Alembic, dan `web/` untuk Vue. Lihat ADR 0006.
