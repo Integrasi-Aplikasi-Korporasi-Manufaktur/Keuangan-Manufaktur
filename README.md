@@ -4,7 +4,7 @@ Modul Keuangan untuk tugas Integrasi Aplikasi Korporasi. Kontrak berasal dari `.
 
 ## Status
 
-Repo ini masih prototipe stdlib + SQLite: hanya jurnal dan *audit log* yang persisten, state transaksi lain hidup di memori proses. Target implementasi — PostgreSQL 18, FastAPI, SQLAlchemy, Alembic, Vue 3 + Vite + TypeScript — diputuskan di [`docs/adr/0006`](docs/adr/0006-stack-postgres-fastapi-vue.md) dan [`docs/adr/0007`](docs/adr/0007-kepemilikan-data-dan-persistensi.md), belum diimplementasi. Perintah di README ini menjelaskan kondisi prototipe, bukan target.
+Repo ini masih membawa prototipe stdlib + SQLite: hanya jurnal dan *audit log* yang persisten, state transaksi lain hidup di memori proses. Target implementasi — PostgreSQL 18, FastAPI, SQLAlchemy, Alembic, Vue 3 + Vite + TypeScript — diputuskan di [`docs/adr/0006`](docs/adr/0006-stack-postgres-fastapi-vue.md) dan [`docs/adr/0007`](docs/adr/0007-kepemilikan-data-dan-persistensi.md). Fondasi runtime-nya sudah berjalan (issue #6): Compose menyalakan PostgreSQL 18 dan FastAPI, `/healthz` menyentuh database, Alembic baseline membuat tabel jurnal dan audit, dan seam test HTTP lulus. Endpoint domain dan dashboard Vue masih memakai prototipe.
 
 ## Struktur proyek
 
@@ -14,17 +14,33 @@ Kode mengikuti pola feature-based, diadaptasi dari [artikel ini](https://dev.to/
 src/
 ├── app/
 │   ├── __init__.py         # entry point script
-│   └── server.py           # komposisi HTTP /oauth/token dan /v1
+│   ├── main.py             # komposisi FastAPI baru (/healthz)
+│   └── server.py           # komposisi HTTP /oauth/token dan /v1 (prototipe)
 ├── features/
 │   ├── order_to_cash/      # service.py, __init__.py
 │   ├── vendor_payroll/     # service.py, __init__.py
 │   └── dashboard/          # repository.py, static/index.html, __init__.py
 └── shared/
+    ├── db.py               # engine PostgreSQL
+    ├── errors.py           # envelope error + X-Request-ID
     ├── journal.py
     └── migrate.py
-migrations/                 # skema dan seed SQLite
+migrations/                 # seed SQLite + versions/ revisi Alembic
+tests/                      # seam HTTP
+compose.yaml                # PostgreSQL 18 + API
 docs/adr/                   # keputusan arsitektur
 ```
+
+## Aplikasi baru (FastAPI + PostgreSQL)
+
+```bash
+docker compose up -d --build
+curl http://127.0.0.1:8000/healthz
+docker compose run --rm api uv run pytest
+docker compose run --rm api uv run alembic upgrade head
+```
+
+Port 5432 tidak dipublish ke host; pytest berjalan di dalam Compose terhadap database `keuangan_test`. Perubahan skema aplikasi baru hanya lewat revisi Alembic di `migrations/versions/`.
 
 Fitur payroll dan period close belum memiliki folder sendiri; aturannya saat ini ada di `shared/journal.py` dan `app/server.py`. Detail aturan ada di `AGENTS.md` bagian "Struktur proyek".
 

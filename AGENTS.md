@@ -56,17 +56,24 @@ Python 3.13 + `uv`. `pyproject.toml` sumber kebenaran dependency; `uv.lock` ikut
 
 ```bash
 uv sync
-uv run keuangan-manufaktur                 # entry point saat ini: print stub
 uv add <paket>
+docker compose up -d --build               # PostgreSQL 18 + API FastAPI di :8000
+curl http://127.0.0.1:8000/healthz
+docker compose run --rm api uv run pytest  # seam HTTP terhadap PostgreSQL
+docker compose run --rm api uv run alembic upgrade head
 ```
+
+Port 5432 tidak dipublish; test berjalan di dalam Compose memakai database `keuangan_test`.
 
 Dilarang `pip`, `python -m venv`, atau `python` sistem. Dependency baru hanya kalau stdlib tidak cukup.
 
 Perintah Git yang dapat meminta passphrase, PIN, OTP, atau kredensial dilarang dieksekusi agen. Termasuk `git push`, `pull`, `fetch`, `clone`, `ls-remote`, `submodule`, signed commit/tag, dan credential helper. Jika prompt muncul atau diharapkan, hentikan tanpa memasukkan apa pun dan laporkan perintah yang harus dijalankan pengguna.
 
-### Target stack (ADR 0006, belum diimplementasi)
+### Target stack (ADR 0006)
 
 Deliverable bergeser dari prototipe menjadi aplikasi yang dipanggil *live* oleh tiga divisi lain. Keputusan lengkap beserta alternatif yang ditolak ada di [`docs/adr/0006-stack-postgres-fastapi-vue.md`](docs/adr/0006-stack-postgres-fastapi-vue.md).
+
+Fondasi runtime sudah berjalan: `compose.yaml` menyalakan PostgreSQL 18 dan API FastAPI, `GET /healthz` menyentuh database, `src/shared/errors.py` memasang envelope error dan `X-Request-ID`, dan `migrations/versions/0001_baseline.py` adalah revisi Alembic pertama (jurnal + audit).
 
 - PostgreSQL 18 via Docker Compose; SQLite hanya untuk prototipe lama sampai cutover.
 - FastAPI + SQLAlchemy 2.0 + Alembic. `shared/migrate.py` dihapus saat cutover; tidak ada dua runner migrasi.
@@ -77,8 +84,8 @@ Deliverable bergeser dari prototipe menjadi aplikasi yang dipanggil *live* oleh 
 
 ### Kondisi sekarang
 
-Repo memuat mockup empat slice berbasis stdlib setelah refaktor feature-based: `features/order_to_cash/service.py` dan `features/vendor_payroll/service.py` berisi aturan murni; `app/server.py` server HTTP berstate in-memory dengan jurnal, callback ke CRM/SCM/HRM, period close, dan laporan; `migrations/` berisi skema dan seed jurnal serta audit log; `features/dashboard/repository.py` read model SQLite dan `features/dashboard/static/index.html` halaman simulasi yang dibaca lewat `GET /v1/dashboard`. `shared/journal.py` berisi aturan jurnal bersama dan `shared/migrate.py` runner migrasi. `examples/{order_to_cash_demo,vendor_demo,payroll_demo,period_reports_demo,migration_demo}.py` sebagai jalankan-check dengan angka kanonik dan uji migrasi. Entry point `keuangan-manufaktur` masih stub; state transaksi mockup tidak persisten, jurnal dan audit log persisten di `data/finance.sqlite3`.
-Migrasi database wajib lewat pasangan berkas `migrations/NNNN_nama.up.sql` dan `.down.sql`, dijalankan dengan `uv run python -m shared.migrate up`. Runner mencatat versi di tabel `schema_migrations`. `features/dashboard/repository.py` dan modul lain dilarang membuat atau mengubah tabel secara langsung. Skema dan data seed berada di migrasi terpisah; file migrasi yang sudah dipakai tidak diedit, perubahan lanjut dibuat sebagai migrasi baru. Rollback memakai file `.down.sql` atau migrasi maju baru. SQLite dipakai untuk simulasi. Perpindahan ke PostgreSQL dan Alembic sudah diputuskan di ADR 0006; runner `shared/migrate.py` dan migrasi SQL dihapus saat cutover, dan DDL manual di luar Alembic tetap dilarang.
+Repo memuat mockup empat slice berbasis stdlib setelah refaktor feature-based: `features/order_to_cash/service.py` dan `features/vendor_payroll/service.py` berisi aturan murni; `app/server.py` server HTTP berstate in-memory dengan jurnal, callback ke CRM/SCM/HRM, period close, dan laporan; `migrations/` berisi skema dan seed jurnal serta audit log; `features/dashboard/repository.py` read model SQLite dan `features/dashboard/static/index.html` halaman simulasi yang dibaca lewat `GET /v1/dashboard`. `shared/journal.py` berisi aturan jurnal bersama dan `shared/migrate.py` runner migrasi. `examples/{order_to_cash_demo,vendor_demo,payroll_demo,period_reports_demo,migration_demo}.py` sebagai jalankan-check dengan angka kanonik dan uji migrasi. Entry point `keuangan-manufaktur` masih stub; state transaksi mockup tidak persisten, jurnal dan audit log persisten di `data/finance.sqlite3`. Aplikasi baru hidup berdampingan sampai cutover: `src/app/main.py` (FastAPI, `/healthz`, envelope error), `src/shared/db.py`, dan Alembic baseline di `migrations/versions/`.
+Migrasi database wajib lewat pasangan berkas `migrations/NNNN_nama.up.sql` dan `.down.sql`, dijalankan dengan `uv run python -m shared.migrate up`. Runner mencatat versi di tabel `schema_migrations`. `features/dashboard/repository.py` dan modul lain dilarang membuat atau mengubah tabel secara langsung. Skema dan data seed berada di migrasi terpisah; file migrasi yang sudah dipakai tidak diedit, perubahan lanjut dibuat sebagai migrasi baru. Rollback memakai file `.down.sql` atau migrasi maju baru. SQLite dipakai untuk simulasi. Perpindahan ke PostgreSQL dan Alembic sudah diputuskan di ADR 0006; runner `shared/migrate.py` dan migrasi SQL dihapus saat cutover, dan DDL manual di luar Alembic tetap dilarang. Untuk aplikasi baru, perubahan skema hanya lewat revisi Alembic di `migrations/versions/` (`uv run alembic revision -m "..."`), bukan lewat file `.up.sql` baru.
 
 ### Struktur proyek
 
@@ -97,7 +104,7 @@ docs/adr/                   # keputusan lintas fitur
 ```
 
 - Fitur baru meletakkan handler HTTP di `api.py`, aturan bisnis di `service.py`, akses database di `repository.py`, dan test di folder fitur itu. Ekspor publik lewat `__init__.py` feature.
-- Target struktur setelah cutover (ADR 0006):
+- Struktur target (ADR 0006), sebagian sudah ada:
 
 ```text
 src/
@@ -105,6 +112,8 @@ src/
 ├── features/<slice>/       # api.py, service.py, repository.py, models.py, schemas.py
 └── shared/                 # db.py, auth.py, money.py, errors.py, journal.py
 migrations/                 # revisi Alembic, global
+tests/                      # seam HTTP
+compose.yaml                # PostgreSQL 18 + API
 web/                        # Vue 3 + Vite + TypeScript
 ```
 

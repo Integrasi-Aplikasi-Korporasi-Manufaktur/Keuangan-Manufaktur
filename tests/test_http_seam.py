@@ -1,0 +1,33 @@
+"""Seam HTTP terhadap PostgreSQL nyata: health check, OpenAPI, dan error envelope."""
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_healthz_hits_postgres() -> None:
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "ok"}
+    assert response.headers["X-Request-ID"]
+
+
+def test_request_id_is_echoed() -> None:
+    response = client.get("/healthz", headers={"X-Request-ID": "test-request-id"})
+    assert response.headers["X-Request-ID"] == "test-request-id"
+
+
+def test_unknown_route_uses_envelope() -> None:
+    response = client.get("/v1/tidak-ada")
+    assert response.status_code == 404
+    error = response.json()["error"]
+    assert error["code"] == "NOT_FOUND"
+    assert error["request_id"] == response.headers["X-Request-ID"]
+
+
+def test_openapi_exposes_healthz() -> None:
+    response = client.get("/openapi.json")
+    assert response.status_code == 200
+    assert "/healthz" in response.json()["paths"]
