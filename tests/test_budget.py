@@ -1,0 +1,135 @@
+"""Seam HTTP reservasi anggaran dan sisa per cost center."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.main import app
+from shared.db import engine
+
+client = TestClient(app)
+
+
+def bearer(client_id: str) -> dict[str, str]:
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def reserve(body: dict | None = None, headers: dict | None = None, key: str = "budget-reservation:MR-1"):
+    return client.post(
+        "/v1/budget-reservations",
+        json=body
+        or {
+            "manpower_request_id": "MR-1",
+            "cost_center": "WH-01",
+            "period": "2026-11",
+            "headcount": 10,
+            "estimated_salary_minor": 1_000_000,
+            "currency": "IDR",
+        },
+        headers={**(headers or bearer("hrm-kel12")), "Idempotency-Key": key},
+    )
+
+
+def remaining(cost_center: str = "WH-01", headers: dict | None = None):
+    return client.get(
+        f"/v1/budgets/{cost_center}/remaining", headers=headers or bearer("hrm-kel12")
+    )
+
+
+def scalar(query: str) -> int:
+    with engine.connect() as connection:
+        return connection.execute(text(query)).scalar_one()
+
+
+def test_budget_reservation_and_remaining() -> None:
+    before = remaining()
+    response = reserve()
+
+    assert before.status_code == 200
+    assert before.json()["remaining_minor"] == 300_000_000
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "APPROVED"
+    assert response.json()["remaining_minor"] == 290_000_000
+    assert remaining().json()["remaining_minor"] == 290_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+def test_budget_reservation_is_idempotent_and_conflicts() -> None:
+    first = reserve()
+    second = reserve()
+    changed = reserve(
+        body={
+            "manpower_request_id": "MR-1",
+            "cost_center": "WH-01",
+            "period": "2026-11",
+            "headcount": 11,
+            "estimated_salary_minor": 1_000_000,
+            "currency": "IDR",
+        }
+    )
+
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
+    assert changed.status_code == 409
+    assert changed.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+def test_insufficient_budget_leaves_no_partial_reservation() -> None:
+    response = reserve(
+        body={
+            "manpower_request_id": "MR-BESAR",
+            "cost_center": "WH-01",
+            "period": "2026-11",
+            "headcount": 400,
+            "estimated_salary_minor": 1_000_000,
+            "currency": "IDR",
+        },
+        key="budget-reservation:MR-BESAR",
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "BUDGET_INSUFFICIENT"
+    assert scalar("SELECT count(*) FROM budget_reservations") == 0
+    assert scalar("SELECT count(*) FROM audit_events") == 0
+    assert remaining().json()["remaining_minor"] == 300_000_000
+
+
+def test_material_reservation_and_report() -> None:
+    response = client.post(
+        "/v1/material-budget-reservations",
+        json={
+            "po_code": "PO-1",
+            "cost_center": "PRD-01",
+            "period": "2026-11",
+            "amount_minor": 200_000_000,
+            "currency": "IDR",
+        },
+        headers={**bearer("scm-kel8"), "Idempotency-Key": "material-budget:PO-1"},
+    )
+    report = client.get("/v1/reports/budget", headers=bearer("hrm-kel12"))
+
+    assert response.status_code == 201, response.text
+    assert response.json()["remaining_minor"] == 0
+    assert report.status_code == 200
+    assert report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
+
+
+def test_unknown_cost_center_and_scope() -> None:
+    unknown = remaining("TIDAK-ADA")
+    no_scope = remaining(headers=bearer("crm-kel7"))
+
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "COST_CENTER_NOT_FOUND"
+    assert no_scope.status_code == 403
+
+
+def test_reservation_survives_engine_restart() -> None:
+    reserve()
+    engine.dispose()
+
+    assert remaining().json()["remaining_minor"] == 290_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1

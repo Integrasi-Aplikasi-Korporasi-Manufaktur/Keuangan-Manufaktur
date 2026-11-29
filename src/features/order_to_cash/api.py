@@ -1,0 +1,237 @@
+"""Endpoint invoice penjualan: POST /v1/invoices."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from features.order_to_cash.repository import (
+    aging_report,
+    approve_payment,
+    credit_totals,
+    post_credit_note,
+    post_customer_advance,
+    post_invoice,
+    post_payment,
+)
+from features.order_to_cash.service import credit_decision, invoice_totals
+from shared.auth import Client, require_scope
+from shared import idempotency
+
+router = APIRouter()
+
+IDEMPOTENT_ERRORS = {
+    400: {"description": "Header Idempotency-Key tidak ada atau payload tidak valid"},
+    409: {"description": "Konflik idempotensi atau entitas sudah ada"},
+    422: {"description": "Aturan bisnis gagal"},
+}
+REFERENCE_ERRORS = {
+    **IDEMPOTENT_ERRORS,
+    404: {"description": "Invoice, vendor bill, payroll, atau pembayaran tidak ada"},
+}
+
+
+class InvoiceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str = Field(min_length=1)
+    quantity: int = Field(gt=0)
+    unit_price_minor: int = Field(ge=0)
+
+
+class InvoiceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sales_order_id: str = Field(min_length=1)
+    customer_id: str = Field(min_length=1)
+    invoice_date: date
+    term_days: int = Field(default=30, ge=0)
+    items: list[InvoiceItem] = Field(min_length=1)
+
+
+@router.post("/v1/invoices", status_code=201, responses=IDEMPOTENT_ERRORS)
+def create_invoice(
+    body: InvoiceRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("ar:write")),
+) -> JSONResponse:
+    idempotency_key = idempotency.require_key(idempotency_key)
+
+    items = [
+        {
+            "description": item.description,
+            "quantity": item.quantity,
+            "unit_price_minor": item.unit_price_minor,
+            "amount_minor": item.quantity * item.unit_price_minor,
+        }
+        for item in body.items
+    ]
+    totals = invoice_totals([item["amount_minor"] for item in items])
+    payload = {
+        "sales_order_id": body.sales_order_id,
+        "customer_id": body.customer_id,
+        "invoice_date": body.invoice_date.isoformat(),
+        "due_date": (body.invoice_date + timedelta(days=body.term_days)).isoformat(),
+        "term_days": body.term_days,
+        "items": items,
+        **totals,
+    }
+    payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    status, response = post_invoice(
+        payload=payload,
+        key=idempotency_key,
+        payload_hash=payload_hash,
+        client_id=client.client_id,
+        request_id=request.state.request_id,
+    )
+    return JSONResponse(status_code=status, content=response)
+
+
+class CreditCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sales_order_id: str = Field(min_length=1)
+    customer_id: str = Field(min_length=1)
+    credit_limit_minor: int = Field(ge=0)
+    order_amount_minor: int = Field(ge=0)
+
+
+class CustomerAdvanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sales_order_id: str = Field(min_length=1)
+    customer_id: str = Field(min_length=1)
+    received_on: date
+    amount_minor: int = Field(gt=0)
+
+
+@router.post("/v1/credit-checks")
+def create_credit_check(
+    body: CreditCheckRequest,
+    client: Client = Depends(require_scope("ar:write")),
+) -> dict[str, object]:
+    unpaid, advance = credit_totals(body.customer_id)
+    decision = credit_decision(
+        unpaid, body.order_amount_minor, advance, body.credit_limit_minor
+    )
+    return {
+        "sales_order_id": body.sales_order_id,
+        "customer_id": body.customer_id,
+        "credit_limit_minor": body.credit_limit_minor,
+        "order_amount_minor": body.order_amount_minor,
+        "unpaid_invoices_minor": unpaid,
+        "advance_available_minor": advance,
+        **decision,
+    }
+
+
+@router.post("/v1/customer-advances", status_code=201, responses=IDEMPOTENT_ERRORS)
+def create_customer_advance(
+    body: CustomerAdvanceRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("ar:write")),
+) -> JSONResponse:
+    key = idempotency.require_key(idempotency_key)
+    payload = body.model_dump(mode="json")
+    payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    status, response = post_customer_advance(
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        client_id=client.client_id,
+        request_id=request.state.request_id,
+    )
+    return JSONResponse(status_code=status, content=response)
+
+
+
+class CreditNoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    complaint_id: str = Field(min_length=1)
+    invoice_no: str = Field(min_length=1)
+    issued_on: date
+    amount_minor: int = Field(gt=0)
+
+
+@router.post("/v1/credit-notes", status_code=201, responses=REFERENCE_ERRORS)
+def create_credit_note(
+    body: CreditNoteRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("ar:write")),
+) -> JSONResponse:
+    key = idempotency.require_key(idempotency_key)
+    payload = body.model_dump(mode="json")
+    payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    status, response = post_credit_note(
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        client_id=client.client_id,
+        request_id=request.state.request_id,
+    )
+    return JSONResponse(status_code=status, content=response)
+
+
+@router.get("/v1/reports/aging")
+def aging(
+    as_of: date | None = Query(default=None),
+    client: Client = Depends(require_scope("ar:write")),
+) -> dict[str, object]:
+    return aging_report((as_of or date.today()).isoformat())
+
+
+
+class PaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference_type: str = Field(min_length=1)
+    reference_id: str = Field(min_length=1)
+    paid_on: date
+    amount_minor: int = Field(gt=0)
+
+
+@router.post("/v1/payments", status_code=201, responses=REFERENCE_ERRORS)
+def create_payment(
+    body: PaymentRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("internal:write")),
+) -> JSONResponse:
+    key = idempotency.require_key(idempotency_key)
+    payload = body.model_dump(mode="json")
+    payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    status, response = post_payment(
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        maker=client.client_id,
+        request_id=request.state.request_id,
+    )
+    return JSONResponse(status_code=status, content=response)
+
+
+@router.post("/v1/payments/{payment_id}/approve", responses=REFERENCE_ERRORS)
+def approve(
+    payment_id: int,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("internal:write")),
+) -> JSONResponse:
+    key = idempotency.require_key(idempotency_key)
+    payload_hash = json.dumps({"payment_id": payment_id}, sort_keys=True)
+    status, response = approve_payment(
+        payment_id=payment_id,
+        key=key,
+        payload_hash=payload_hash,
+        checker=client.client_id,
+        request_id=request.state.request_id,
+    )
+    return JSONResponse(status_code=status, content=response)

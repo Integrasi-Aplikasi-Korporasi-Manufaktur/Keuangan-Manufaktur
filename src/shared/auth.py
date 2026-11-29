@@ -91,3 +91,12 @@ def require_scope(scope: str):
         return client
 
     return dependency
+
+
+def require_any_scope(*scopes: str):
+    def dependency(client: Client = Depends(_bearer)) -> Client:
+        if not client.scopes.intersection(scopes):
+            raise ApiError(403, "FORBIDDEN", f"Token tidak punya scope {', '.join(scopes)}")
+        return client
+
+    return dependency

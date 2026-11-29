@@ -31,3 +31,9 @@ def test_openapi_exposes_healthz() -> None:
     response = client.get("/openapi.json")
     assert response.status_code == 200
     assert "/healthz" in response.json()["paths"]
+
+
+def test_trailing_slash_api_path_is_not_spa() -> None:
+    response = client.get("/healthz/")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 
 class BusinessRuleError(Exception):
@@ -17,6 +17,50 @@ class BusinessRuleError(Exception):
 def ppn_minor(amount_minor: int) -> int:
     """PPN 11% dalam satuan minor, tanpa float."""
     return amount_minor * 11 // 100
+
+
+def invoice_totals(line_amounts: list[int]) -> dict[str, int]:
+    subtotal = sum(line_amounts)
+    tax = ppn_minor(subtotal)
+    return {"subtotal_minor": subtotal, "tax_minor": tax, "total_minor": subtotal + tax}
+
+
+def credit_decision(
+    unpaid_invoices_minor: int,
+    order_amount_minor: int,
+    advance_available_minor: int,
+    credit_limit_minor: int,
+) -> dict[str, object]:
+    exposure = max(0, unpaid_invoices_minor + order_amount_minor - advance_available_minor)
+    remaining = credit_limit_minor - exposure
+    if remaining < 0:
+        return {
+            "decision": "REJECTED",
+            "reason": f"Exposure {exposure} melebihi limit {credit_limit_minor}",
+            "exposure_minor": exposure,
+            "remaining_limit_minor": remaining,
+        }
+    return {
+        "decision": "APPROVED",
+        "reason": f"Exposure {exposure} dalam limit {credit_limit_minor}",
+        "exposure_minor": exposure,
+        "remaining_limit_minor": remaining,
+    }
+
+
+def payment_status(internal_status: str) -> str:
+    return {"ISSUED": "UNPAID", "PARTIALLY_PAID": "PARTIAL", "PAID": "PAID"}[internal_status]
+
+
+def aging_bucket(due_date: date, as_of: date) -> str:
+    days = (as_of - due_date).days
+    if days <= 30:
+        return "0-30"
+    if days <= 60:
+        return "31-60"
+    if days <= 90:
+        return "61-90"
+    return ">90"
 
 
 def check_credit(

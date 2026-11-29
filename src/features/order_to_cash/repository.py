@@ -1,0 +1,815 @@
+"""Penyimpanan invoice: invoice, baris, jurnal, audit, dan idempotency key."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from features.order_to_cash import callbacks
+from features.order_to_cash.service import aging_bucket, payment_status, ppn_minor
+from shared import idempotency
+from shared.db import engine
+from shared.periods import ensure_open
+from shared.errors import ApiError
+
+
+def _insert(payload: dict, key: str, payload_hash: str, client_id: str, request_id: str) -> tuple[int, dict]:
+    invoice_no = f"INV-{payload['sales_order_id']}"
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        ensure_open(connection, payload["invoice_date"][:7])
+
+        journal_entry_id = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES (:period, :posted_on, :memo) RETURNING id"
+            ),
+            {
+                "period": payload["invoice_date"][:7],
+                "posted_on": payload["invoice_date"],
+                "memo": f"Invoice {invoice_no} untuk {payload['customer_id']}",
+            },
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                " VALUES (:entry_id, :account, :debit, :credit)"
+            ),
+            [
+                {
+                    "entry_id": journal_entry_id,
+                    "account": "Piutang",
+                    "debit": payload["total_minor"],
+                    "credit": 0,
+                },
+                {
+                    "entry_id": journal_entry_id,
+                    "account": "Pendapatan",
+                    "debit": 0,
+                    "credit": payload["subtotal_minor"],
+                },
+                {
+                    "entry_id": journal_entry_id,
+                    "account": "PPN Keluar",
+                    "debit": 0,
+                    "credit": payload["tax_minor"],
+                },
+            ],
+        )
+
+        invoice_id = connection.execute(
+            text(
+                "INSERT INTO invoices (invoice_no, sales_order_id, customer_id, invoice_date,"
+                " due_date, term_days, subtotal_minor, tax_minor, total_minor, journal_entry_id)"
+                " VALUES (:invoice_no, :sales_order_id, :customer_id, :invoice_date, :due_date,"
+                " :term_days, :subtotal_minor, :tax_minor, :total_minor, :journal_entry_id)"
+                " RETURNING id"
+            ),
+            {
+                "invoice_no": invoice_no,
+                "sales_order_id": payload["sales_order_id"],
+                "customer_id": payload["customer_id"],
+                "invoice_date": payload["invoice_date"],
+                "due_date": payload["due_date"],
+                "term_days": payload["term_days"],
+                "subtotal_minor": payload["subtotal_minor"],
+                "tax_minor": payload["tax_minor"],
+                "total_minor": payload["total_minor"],
+                "journal_entry_id": journal_entry_id,
+            },
+        ).scalar_one()
+
+        for line_no, item in enumerate(payload["items"], start=1):
+            connection.execute(
+                text(
+                    "INSERT INTO invoice_items (invoice_id, line_no, description, quantity,"
+                    " unit_price_minor, amount_minor)"
+                    " VALUES (:invoice_id, :line_no, :description, :quantity,"
+                    " :unit_price_minor, :amount_minor)"
+                ),
+                {"invoice_id": invoice_id, "line_no": line_no, **item},
+            )
+
+        response = {
+            "invoice_id": invoice_id,
+            "invoice_no": invoice_no,
+            "sales_order_id": payload["sales_order_id"],
+            "customer_id": payload["customer_id"],
+            "status": "ISSUED",
+            "invoice_date": payload["invoice_date"],
+            "due_date": payload["due_date"],
+            "currency": "IDR",
+            "subtotal_minor": payload["subtotal_minor"],
+            "tax_minor": payload["tax_minor"],
+            "total_minor": payload["total_minor"],
+            "journal_entry_id": journal_entry_id,
+            "items": payload["items"],
+        }
+        response_json = json.dumps(response, sort_keys=True)
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": client_id,
+                "what": f"invoice.post {invoice_no}",
+                "after_json": response_json,
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+        return 201, response
+
+
+def post_invoice(
+    *, payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    try:
+        return _insert(payload, key, payload_hash, client_id, request_id)
+    except IntegrityError:
+        with engine.connect() as connection:
+            stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        raise ApiError(
+            409,
+            "INVOICE_EXISTS",
+            f"Sales order {payload['sales_order_id']} sudah punya invoice",
+        ) from None
+
+
+def credit_totals(customer_id: str) -> tuple[int, int]:
+    """Piutang belum lunas dan advance yang belum terpakai untuk satu customer."""
+    with engine.connect() as connection:
+        unpaid = connection.execute(
+            text(
+                "SELECT COALESCE(SUM(total_minor - paid_minor), 0) FROM invoices"
+                " WHERE customer_id = :customer_id AND status <> 'PAID'"
+            ),
+            {"customer_id": customer_id},
+        ).scalar_one()
+        advance = connection.execute(
+            text(
+                "SELECT COALESCE(SUM(remaining_minor), 0) FROM customer_advances"
+                " WHERE customer_id = :customer_id AND status = 'OPEN'"
+            ),
+            {"customer_id": customer_id},
+        ).scalar_one()
+    return int(unpaid), int(advance)
+
+
+def _insert_advance(
+    payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    sales_order_id = payload["sales_order_id"]
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        ensure_open(connection, payload["received_on"][:7])
+
+        journal_entry_id = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES (:period, :posted_on, :memo) RETURNING id"
+            ),
+            {
+                "period": payload["received_on"][:7],
+                "posted_on": payload["received_on"],
+                "memo": f"CustomerAdvance {sales_order_id} dari {payload['customer_id']}",
+            },
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                " VALUES (:entry_id, 'Kas', :amount, 0),"
+                " (:entry_id, 'CustomerAdvance', 0, :amount)"
+            ),
+            {"entry_id": journal_entry_id, "amount": payload["amount_minor"]},
+        )
+        advance_id = connection.execute(
+            text(
+                "INSERT INTO customer_advances (sales_order_id, customer_id, received_on,"
+                " amount_minor, remaining_minor, journal_entry_id)"
+                " VALUES (:sales_order_id, :customer_id, :received_on, :amount_minor,"
+                " :amount_minor, :journal_entry_id) RETURNING id"
+            ),
+            {
+                "sales_order_id": sales_order_id,
+                "customer_id": payload["customer_id"],
+                "received_on": payload["received_on"],
+                "amount_minor": payload["amount_minor"],
+                "journal_entry_id": journal_entry_id,
+            },
+        ).scalar_one()
+
+        response = {
+            "advance_id": advance_id,
+            "sales_order_id": sales_order_id,
+            "customer_id": payload["customer_id"],
+            "status": "OPEN",
+            "received_on": payload["received_on"],
+            "currency": "IDR",
+            "amount_minor": payload["amount_minor"],
+            "remaining_minor": payload["amount_minor"],
+            "journal_entry_id": journal_entry_id,
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": client_id,
+                "what": f"customer-advance.post {sales_order_id}",
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+        return 201, response
+
+
+def post_customer_advance(
+    *, payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    try:
+        return _insert_advance(payload, key, payload_hash, client_id, request_id)
+    except IntegrityError:
+        with engine.connect() as connection:
+            stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        raise ApiError(
+            409,
+            "ADVANCE_EXISTS",
+            f"Sales order {payload['sales_order_id']} sudah punya CustomerAdvance",
+        ) from None
+
+
+
+def _insert_credit_note(
+    payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        ensure_open(connection, payload["issued_on"][:7])
+
+        invoice = connection.execute(
+            text(
+                "SELECT id, total_minor, paid_minor, credited_minor FROM invoices"
+                " WHERE invoice_no = :invoice_no FOR UPDATE"
+            ),
+            {"invoice_no": payload["invoice_no"]},
+        ).first()
+        if invoice is None:
+            raise ApiError(404, "INVOICE_NOT_FOUND", f"Invoice {payload['invoice_no']} tidak ada")
+
+        tax = ppn_minor(payload["amount_minor"])
+        total = payload["amount_minor"] + tax
+        outstanding = invoice.total_minor - invoice.paid_minor - invoice.credited_minor
+        if total > outstanding:
+            raise ApiError(
+                422,
+                "CREDIT_NOTE_EXCEEDS_RECEIVABLE",
+                f"Credit note {total} melebihi sisa piutang {outstanding}",
+            )
+
+        journal_entry_id = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES (:period, :posted_on, :memo) RETURNING id"
+            ),
+            {
+                "period": payload["issued_on"][:7],
+                "posted_on": payload["issued_on"],
+                "memo": f"CreditNote {payload['complaint_id']} untuk {payload['invoice_no']}",
+            },
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                " VALUES (:entry_id, 'Retur Penjualan', :amount, 0),"
+                " (:entry_id, 'PPN Keluar', :tax, 0),"
+                " (:entry_id, 'Piutang', 0, :total)"
+            ),
+            {"entry_id": journal_entry_id, "amount": payload["amount_minor"], "tax": tax, "total": total},
+        )
+        credit_note_id = connection.execute(
+            text(
+                "INSERT INTO credit_notes (complaint_id, invoice_id, amount_minor, tax_minor,"
+                " total_minor, journal_entry_id)"
+                " VALUES (:complaint_id, :invoice_id, :amount_minor, :tax_minor,"
+                " :total_minor, :journal_entry_id) RETURNING id"
+            ),
+            {
+                "complaint_id": payload["complaint_id"],
+                "invoice_id": invoice.id,
+                "amount_minor": payload["amount_minor"],
+                "tax_minor": tax,
+                "total_minor": total,
+                "journal_entry_id": journal_entry_id,
+            },
+        ).scalar_one()
+        connection.execute(
+            text("UPDATE invoices SET credited_minor = credited_minor + :total WHERE id = :id"),
+            {"total": total, "id": invoice.id},
+        )
+
+        response = {
+            "credit_note_id": credit_note_id,
+            "complaint_id": payload["complaint_id"],
+            "invoice_no": payload["invoice_no"],
+            "issued_on": payload["issued_on"],
+            "currency": "IDR",
+            "amount_minor": payload["amount_minor"],
+            "tax_minor": tax,
+            "total_minor": total,
+            "receivable_minor": outstanding - total,
+            "journal_entry_id": journal_entry_id,
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": client_id,
+                "what": f"credit-note.post {payload['complaint_id']}",
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+        return 201, response
+
+
+def post_credit_note(
+    *, payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    try:
+        return _insert_credit_note(payload, key, payload_hash, client_id, request_id)
+    except IntegrityError:
+        with engine.connect() as connection:
+            stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        raise ApiError(
+            409,
+            "CREDIT_NOTE_EXISTS",
+            f"Komplain {payload['complaint_id']} sudah punya CreditNote",
+        ) from None
+
+
+def aging_report(as_of: str) -> dict[str, object]:
+    from shared.journal import BUCKETS
+
+    day = date.fromisoformat(as_of)
+    totals = {bucket: 0 for bucket in BUCKETS}
+    customers: dict[str, dict[str, object]] = {}
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT customer_id, due_date, total_minor - paid_minor - credited_minor"
+                " AS outstanding FROM invoices"
+                " WHERE total_minor - paid_minor - credited_minor > 0"
+                " ORDER BY customer_id, due_date"
+            )
+        ).all()
+    for row in rows:
+        entry = customers.setdefault(
+            row.customer_id,
+            {
+                "customer_id": row.customer_id,
+                "buckets_minor": {bucket: 0 for bucket in BUCKETS},
+                "overdue_minor": 0,
+                "outstanding_minor": 0,
+            },
+        )
+        bucket = aging_bucket(row.due_date, day)
+        entry["buckets_minor"][bucket] += row.outstanding
+        entry["outstanding_minor"] += row.outstanding
+        totals[bucket] += row.outstanding
+        if row.due_date < day:
+            entry["overdue_minor"] += row.outstanding
+    return {
+        "as_of": as_of,
+        "buckets_minor": totals,
+        "customers": list(customers.values()),
+    }
+
+
+
+def _insert_payment(
+    payload: dict, key: str, payload_hash: str, maker: str, request_id: str
+) -> tuple[int, dict]:
+    reference_type = payload["reference_type"]
+    reference_id = payload["reference_id"]
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        ensure_open(connection, payload["paid_on"][:7])
+
+        invoice_id = vendor_bill_id = payroll_id = None
+        if reference_type == "INVOICE":
+            row = connection.execute(
+                text(
+                    "SELECT id, total_minor, paid_minor, credited_minor FROM invoices"
+                    " WHERE invoice_no = :id FOR UPDATE"
+                ),
+                {"id": reference_id},
+            ).first()
+            if row is None:
+                raise ApiError(404, "INVOICE_NOT_FOUND", f"Invoice {reference_id} tidak ada")
+            outstanding = row.total_minor - row.paid_minor - row.credited_minor
+            invoice_id = row.id
+        elif reference_type == "VENDOR_BILL":
+            row = connection.execute(
+                text(
+                    "SELECT id, payable_minor, paid_minor FROM vendor_bills"
+                    " WHERE bill_no = :id FOR UPDATE"
+                ),
+                {"id": reference_id},
+            ).first()
+            if row is None:
+                raise ApiError(404, "VENDOR_BILL_NOT_FOUND", f"Bill {reference_id} tidak ada")
+            outstanding = row.payable_minor - row.paid_minor
+            vendor_bill_id = row.id
+        elif reference_type == "PAYROLL":
+            row = connection.execute(
+                text(
+                    "SELECT id, total_minor, paid_minor FROM payroll_accruals"
+                    " WHERE run_id = :id FOR UPDATE"
+                ),
+                {"id": reference_id},
+            ).first()
+            if row is None:
+                raise ApiError(404, "PAYROLL_NOT_FOUND", f"Payroll {reference_id} tidak ada")
+            outstanding = row.total_minor - row.paid_minor
+            payroll_id = row.id
+        else:
+            raise ApiError(
+                422,
+                "REFERENCE_TYPE_UNSUPPORTED",
+                f"reference_type {reference_type} tidak didukung",
+            )
+        if payload["amount_minor"] > outstanding:
+            raise ApiError(
+                422,
+                "PAYMENT_EXCEEDS_RECEIVABLE",
+                f"Pembayaran {payload['amount_minor']} melebihi sisa {outstanding}",
+            )
+
+        payment_id = connection.execute(
+            text(
+                "INSERT INTO payments (reference_type, reference_id, invoice_id,"
+                " vendor_bill_id, payroll_id, paid_on, amount_minor, maker)"
+                " VALUES (:reference_type, :reference_id, :invoice_id, :vendor_bill_id,"
+                " :payroll_id, :paid_on, :amount_minor, :maker) RETURNING id"
+            ),
+            {
+                "reference_type": reference_type,
+                "reference_id": reference_id,
+                "invoice_id": invoice_id,
+                "vendor_bill_id": vendor_bill_id,
+                "payroll_id": payroll_id,
+                "paid_on": payload["paid_on"],
+                "amount_minor": payload["amount_minor"],
+                "maker": maker,
+            },
+        ).scalar_one()
+
+        response = {
+            "payment_id": payment_id,
+            "reference_type": reference_type,
+            "reference_id": reference_id,
+            "status": "PENDING",
+            "paid_on": payload["paid_on"],
+            "currency": "IDR",
+            "amount_minor": payload["amount_minor"],
+            "maker": maker,
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": maker,
+                "what": f"payment.create {payment_id}",
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+        return 201, response
+
+
+def post_payment(
+    *, payload: dict, key: str, payload_hash: str, maker: str, request_id: str
+) -> tuple[int, dict]:
+    try:
+        return _insert_payment(payload, key, payload_hash, maker, request_id)
+    except IntegrityError:
+        with engine.connect() as connection:
+            stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        raise ApiError(409, "PAYMENT_EXISTS", "Pembayaran sudah tercatat") from None
+
+
+def _approve(
+    payment_id: int,
+    key: str,
+    payload_hash: str,
+    checker: str,
+    request_id: str,
+) -> tuple[int, dict, int | None]:
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored[0], stored[1], None
+
+        payment = connection.execute(
+            text(
+                "SELECT id, reference_type, reference_id, invoice_id, vendor_bill_id,"
+                " payroll_id, paid_on, amount_minor, status, maker"
+                " FROM payments WHERE id = :id FOR UPDATE"
+            ),
+            {"id": payment_id},
+        ).first()
+        if payment is None:
+            raise ApiError(404, "PAYMENT_NOT_FOUND", f"Pembayaran {payment_id} tidak ada")
+        if payment.status != "PENDING":
+            raise ApiError(
+                409, "PAYMENT_NOT_PENDING", f"Pembayaran {payment_id} berstatus {payment.status}"
+            )
+        if payment.maker == checker:
+            raise ApiError(
+                422, "SELF_APPROVAL", "Maker tidak boleh menyetujui pembayarannya sendiri"
+            )
+        ensure_open(connection, payment.paid_on.isoformat()[:7])
+
+        attempt_id: int | None = None
+        reference_status = ""
+        extra: dict[str, object] = {}
+        if payment.reference_type == "INVOICE":
+            invoice = connection.execute(
+                text(
+                    "SELECT id, invoice_no, sales_order_id, total_minor, paid_minor,"
+                    " credited_minor FROM invoices WHERE id = :id FOR UPDATE"
+                ),
+                {"id": payment.invoice_id},
+            ).one()
+            outstanding = invoice.total_minor - invoice.paid_minor - invoice.credited_minor
+            if payment.amount_minor > outstanding:
+                raise ApiError(
+                    422,
+                    "PAYMENT_EXCEEDS_RECEIVABLE",
+                    f"Pembayaran {payment.amount_minor} melebihi sisa {outstanding}",
+                )
+            reference_status = (
+                "PAID" if outstanding - payment.amount_minor <= 0 else "PARTIALLY_PAID"
+            )
+            journal_entry_id = connection.execute(
+                text(
+                    "INSERT INTO journal_entries (period, posted_on, memo)"
+                    " VALUES (:period, :posted_on, :memo) RETURNING id"
+                ),
+                {
+                    "period": payment.paid_on.isoformat()[:7],
+                    "posted_on": payment.paid_on,
+                    "memo": f"Payment {payment_id} untuk {invoice.invoice_no}",
+                },
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                    " VALUES (:entry_id, 'Kas', :amount, 0),"
+                    " (:entry_id, 'Piutang', 0, :amount)"
+                ),
+                {"entry_id": journal_entry_id, "amount": payment.amount_minor},
+            )
+            connection.execute(
+                text(
+                    "UPDATE invoices SET paid_minor = paid_minor + :amount, status = :status"
+                    " WHERE id = :id"
+                ),
+                {
+                    "amount": payment.amount_minor,
+                    "status": reference_status,
+                    "id": invoice.id,
+                },
+            )
+            attempt_id = callbacks.enqueue(
+                connection,
+                target="CRM",
+                url=(
+                    f"{callbacks.crm_base_url()}/api/v1/external/invoices/"
+                    f"{invoice.invoice_no}/payment-callback"
+                ),
+                payload={
+                    "invoice_no": invoice.invoice_no,
+                    "sales_order_id": invoice.sales_order_id,
+                    "status": payment_status(reference_status),
+                    "paid_minor": payment.amount_minor,
+                    "outstanding_minor": outstanding - payment.amount_minor,
+                    "currency": "IDR",
+                },
+                key=f"invoice:{invoice.sales_order_id}",
+                request_id=request_id,
+                payment_id=payment_id,
+            )
+            extra["invoice_status"] = reference_status
+        elif payment.reference_type == "VENDOR_BILL":
+            bill = connection.execute(
+                text(
+                    "SELECT id, bill_no, payable_minor, paid_minor FROM vendor_bills"
+                    " WHERE id = :id FOR UPDATE"
+                ),
+                {"id": payment.vendor_bill_id},
+            ).one()
+            outstanding = bill.payable_minor - bill.paid_minor
+            if payment.amount_minor > outstanding:
+                raise ApiError(
+                    422,
+                    "PAYMENT_EXCEEDS_RECEIVABLE",
+                    f"Pembayaran {payment.amount_minor} melebihi sisa {outstanding}",
+                )
+            new_paid = bill.paid_minor + payment.amount_minor
+            reference_status = "PAID" if new_paid >= bill.payable_minor else "MATCHED"
+            journal_entry_id = connection.execute(
+                text(
+                    "INSERT INTO journal_entries (period, posted_on, memo)"
+                    " VALUES (:period, :posted_on, :memo) RETURNING id"
+                ),
+                {
+                    "period": payment.paid_on.isoformat()[:7],
+                    "posted_on": payment.paid_on,
+                    "memo": f"Payment {payment_id} untuk bill {bill.bill_no}",
+                },
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                    " VALUES (:entry_id, 'Utang Usaha', :amount, 0),"
+                    " (:entry_id, 'Kas', 0, :amount)"
+                ),
+                {"entry_id": journal_entry_id, "amount": payment.amount_minor},
+            )
+            connection.execute(
+                text(
+                    "UPDATE vendor_bills SET paid_minor = paid_minor + :amount,"
+                    " status = :status WHERE id = :id"
+                ),
+                {"amount": payment.amount_minor, "status": reference_status, "id": bill.id},
+            )
+            attempt_id = callbacks.enqueue(
+                connection,
+                target="SCM",
+                url=(
+                    f"{callbacks.scm_base_url()}/api/v1/external/vendor-bills/"
+                    f"{bill.bill_no}/status"
+                ),
+                payload={
+                    "bill_no": bill.bill_no,
+                    "status": "PAID" if reference_status == "PAID" else "UNPAID",
+                    "payable_minor": bill.payable_minor,
+                    "currency": "IDR",
+                },
+                key=f"vendor-bill:{bill.bill_no}",
+                request_id=request_id,
+                payment_id=payment_id,
+            )
+        elif payment.reference_type == "PAYROLL":
+            payroll = connection.execute(
+                text(
+                    "SELECT id, run_id, period, total_minor, paid_minor FROM payroll_accruals"
+                    " WHERE id = :id FOR UPDATE"
+                ),
+                {"id": payment.payroll_id},
+            ).one()
+            outstanding = payroll.total_minor - payroll.paid_minor
+            if payment.amount_minor > outstanding:
+                raise ApiError(
+                    422,
+                    "PAYMENT_EXCEEDS_RECEIVABLE",
+                    f"Pembayaran {payment.amount_minor} melebihi sisa {outstanding}",
+                )
+            new_paid = payroll.paid_minor + payment.amount_minor
+            reference_status = "PAID" if new_paid >= payroll.total_minor else "POSTED"
+            journal_entry_id = connection.execute(
+                text(
+                    "INSERT INTO journal_entries (period, posted_on, memo)"
+                    " VALUES (:period, :posted_on, :memo) RETURNING id"
+                ),
+                {
+                    "period": payment.paid_on.isoformat()[:7],
+                    "posted_on": payment.paid_on,
+                    "memo": f"Payment {payment_id} untuk payroll {payroll.run_id}",
+                },
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                    " VALUES (:entry_id, 'Utang Gaji', :amount, 0),"
+                    " (:entry_id, 'Kas', 0, :amount)"
+                ),
+                {"entry_id": journal_entry_id, "amount": payment.amount_minor},
+            )
+            connection.execute(
+                text(
+                    "UPDATE payroll_accruals SET paid_minor = paid_minor + :amount,"
+                    " status = :status WHERE id = :id"
+                ),
+                {"amount": payment.amount_minor, "status": reference_status, "id": payroll.id},
+            )
+            attempt_id = callbacks.enqueue(
+                connection,
+                target="HRM",
+                url=(
+                    f"{callbacks.hrm_base_url()}/api/v1/external/payroll/"
+                    f"{payroll.run_id}/payment-callback"
+                ),
+                payload={
+                    "batch_code": payroll.run_id,
+                    "status": "PAID" if reference_status == "PAID" else "UNPAID",
+                    "total_minor": payroll.total_minor,
+                    "currency": "IDR",
+                },
+                key=f"payroll-accrual:{payroll.run_id}:{payroll.period}",
+                request_id=request_id,
+                payment_id=payment_id,
+            )
+        else:
+            raise ApiError(
+                422,
+                "REFERENCE_TYPE_UNSUPPORTED",
+                f"reference_type {payment.reference_type} tidak didukung",
+            )
+
+        approved_at = connection.execute(
+            text(
+                "UPDATE payments SET status = 'PAID', checker = :checker,"
+                " approved_at = now(), journal_entry_id = :journal_entry_id"
+                " WHERE id = :id RETURNING approved_at"
+            ),
+            {"checker": checker, "journal_entry_id": journal_entry_id, "id": payment_id},
+        ).scalar_one()
+        response = {
+            "payment_id": payment_id,
+            "reference_type": payment.reference_type,
+            "reference_id": payment.reference_id,
+            "status": "PAID",
+            "paid_on": payment.paid_on.isoformat(),
+            "currency": "IDR",
+            "amount_minor": payment.amount_minor,
+            "maker": payment.maker,
+            "checker": checker,
+            "approved_at": approved_at.isoformat(),
+            "reference_status": reference_status,
+            "journal_entry_id": journal_entry_id,
+            **extra,
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, :before_json, :after_json, :request_id)"
+            ),
+            {
+                "who": checker,
+                "what": f"payment.approve {payment_id}",
+                "before_json": json.dumps({"status": "PENDING"}),
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 200, response)
+        return 200, response, attempt_id
+
+
+def approve_payment(
+    *, payment_id: int, key: str, payload_hash: str, checker: str, request_id: str
+) -> tuple[int, dict]:
+    try:
+        status, response, attempt_id = _approve(
+            payment_id, key, payload_hash, checker, request_id
+        )
+    except IntegrityError:
+        with engine.connect() as connection:
+            stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        raise ApiError(409, "PAYMENT_NOT_PENDING", "Pembayaran sudah diproses") from None
+    if attempt_id is not None:
+        callbacks.attempt(attempt_id)
+    return status, response
