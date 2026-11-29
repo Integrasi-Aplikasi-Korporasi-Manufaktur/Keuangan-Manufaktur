@@ -1,0 +1,65 @@
+"""Kunci permukaan API: path, method, dan status code harus sama dengan kontrak."""
+
+from app.main import app
+
+# (method, path): (status sukses, seluruh status yang dideklarasikan)
+EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
+    ("GET", "/healthz"): ("200", {"200", "503"}),
+    ("POST", "/oauth/token"): ("200", {"200", "401", "422"}),
+    ("GET", "/v1/dashboard"): ("200", {"200", "422"}),
+    ("POST", "/v1/invoices"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/credit-checks"): ("200", {"200", "422"}),
+    ("POST", "/v1/customer-advances"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/credit-notes"): ("201", {"201", "400", "404", "409", "422"}),
+    ("GET", "/v1/reports/aging"): ("200", {"200", "422"}),
+    ("POST", "/v1/payments"): ("201", {"201", "400", "404", "409", "422"}),
+    ("POST", "/v1/payments/{payment_id}/approve"): (
+        "200",
+        {"200", "400", "404", "409", "422"},
+    ),
+    ("POST", "/v1/periods/{period}/close"): ("200", {"200", "400", "422"}),
+    ("POST", "/v1/periods/{period}/reopen"): ("200", {"200", "400", "409", "422"}),
+    ("GET", "/v1/reports/profit-loss"): ("200", {"200", "400", "422"}),
+    ("GET", "/v1/reports/balance-sheet"): ("200", {"200", "400", "422"}),
+    ("POST", "/v1/budget-reservations"): (
+        "201",
+        {"201", "400", "404", "409", "422"},
+    ),
+    ("POST", "/v1/material-budget-reservations"): (
+        "201",
+        {"201", "400", "404", "409", "422"},
+    ),
+    ("GET", "/v1/budgets/{cost_center}/remaining"): ("200", {"200", "404", "422"}),
+    ("GET", "/v1/reports/budget"): ("200", {"200"}),
+    ("POST", "/v1/purchase-orders"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/goods-receipts"): ("201", {"201", "400", "404", "409", "422"}),
+    ("POST", "/v1/vendor-bills"): ("201", {"201", "400", "404", "409", "422"}),
+    ("POST", "/v1/material-consumptions"): ("201", {"201", "400", "404", "409", "422"}),
+    ("POST", "/v1/production-costs"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/vendor-debit-notes"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/payroll-accruals"): ("201", {"201", "400", "409", "422"}),
+    ("GET", "/v1/payroll-accruals/{run_id}"): ("200", {"200", "404", "422"}),
+}
+
+
+def test_openapi_surface_matches_contract() -> None:
+    paths = app.openapi()["paths"]
+    actual = {
+        (method.upper(), path)
+        for path, operations in paths.items()
+        for method in operations
+    }
+    assert actual == set(EXPECTED), {
+        "hilang": sorted(set(EXPECTED) - actual),
+        "tidak_terdaftar": sorted(actual - set(EXPECTED)),
+    }
+
+    mismatches = {}
+    for (method, path), (success, expected_codes) in EXPECTED.items():
+        declared = set(paths[path][method.lower()]["responses"])
+        if success not in declared or declared != expected_codes:
+            mismatches[f"{method} {path}"] = {
+                "harapan": sorted(expected_codes),
+                "openapi": sorted(declared),
+            }
+    assert mismatches == {}
