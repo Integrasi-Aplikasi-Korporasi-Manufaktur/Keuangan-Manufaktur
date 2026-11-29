@@ -1,18 +1,18 @@
 # Stack final: PostgreSQL, FastAPI, Vue, dan jangkauan jaringan demo
 
-Status: diterima 2026-11-29, belum diimplementasi. Menggantikan bagian "Keputusan database" di [`docs/usulan-dashboard-mockup.md`](../usulan-dashboard-mockup.md) dan menutup butir deployment yang terbuka di [ADR 0002](./0002-keuangan.md).
+Status: diterima 2026-11-29, diimplementasikan dan cutover selesai 2026-11-29. Menggantikan bagian "Keputusan database" di [`docs/usulan-dashboard-mockup.md`](../usulan-dashboard-mockup.md) dan menutup butir deployment yang terbuka di [ADR 0002](./0002-keuangan.md). Tunnel internet (#21) ditunda; gelombang ini fokus LAN.
 
-Repo saat ini prototipe stdlib + SQLite yang hanya mempersistenkan jurnal dan *audit log*. Deliverable bergeser menjadi aplikasi nyata yang dipanggil *live* oleh tiga divisi lain, jadi tiga keputusan yang saling mengunci diambil sekarang: engine database, framework backend/frontend, dan jalur jaringan demo. Mengganti engine setelah 16 koleksi state menjadi tabel jauh lebih mahal daripada memilih sekarang, dan demo *live* tidak bisa bergantung pada loopback.
+Saat keputusan diambil, repo masih prototipe stdlib + SQLite yang hanya mempersistenkan jurnal dan *audit log*. Deliverable bergeser menjadi aplikasi nyata yang dipanggil *live* oleh tiga divisi lain, jadi tiga keputusan yang saling mengunci diambil sekarang: engine database, framework backend/frontend, dan jalur jaringan demo. Mengganti engine setelah 16 koleksi state menjadi tabel jauh lebih mahal daripada memilih sekarang, dan demo *live* tidak bisa bergantung pada loopback.
 
 ## Keputusan
 
-- **Database**: PostgreSQL 18 (`postgres:18-alpine`) lewat Docker Compose. Port 5432 tidak diekspos ke jaringan; hanya API yang dapat menjangkau. SQLite dipakai hanya oleh prototipe lama sampai cutover.
-- **Backend**: FastAPI + SQLAlchemy 2.0 + Alembic. `shared/migrate.py` dan pasangan migrasi `.up.sql`/`.down.sql` dihapus setelah cutover; revisi Alembic menjadi satu-satunya jalur perubahan skema.
+- **Database**: PostgreSQL 18 (`postgres:18-alpine`) lewat Docker Compose. Port database tidak dipublish pada Compose produksi; hanya overlay `compose.host.yaml` yang membuka loopback untuk backend host. SQLite dan runner migrasi lama sudah dihapus.
+- **Backend**: FastAPI + SQLAlchemy 2.0 + Alembic. `shared/migrate.py` dan pasangan migrasi `.up.sql`/`.down.sql` sudah dihapus; revisi Alembic menjadi satu-satunya jalur perubahan skema.
 - **Frontend**: Vue 3 + Vite + TypeScript di `web/`. Hasil build (`web/dist/`) disajikan FastAPI sebagai static; saat pengembangan, Vite mem-proxy `/v1` dan `/oauth` ke API. Tidak ada dua origin di produksi, jadi tidak ada CORS.
 - **Auth**: token opaque per divisi, disimpan sebagai hash di tabel `api_clients`, dengan scope per kelompok endpoint. `POST /oauth/token` menukar kredensial demo menjadi token; tidak ada JWT, refresh token, atau klaim kesiapan produksi.
 - **Kontrak**: `../proposal-divisi/API-CONTRACT.md` tetap kanonik. `/openapi.json` milik FastAPI adalah artefak mesin, dan satu test paritas memastikan setiap path, method, dan status code di kontrak benar-benar ada.
 - **Struktur**: feature-based sesuai `AGENTS.md` — `app/main.py` sebagai komposisi, `features/<slice>/{api,service,repository,models,schemas}.py`, `shared/{db,auth,money,errors,journal}.py`, `migrations/` revisi Alembic, `web/` aplikasi Vue.
-- **Jaringan demo**: LAN sebagai jalur utama, internet sebagai cadangan. LAN: Postgres dan API di Docker Compose sehingga Docker Desktop mem-publish port ke Windows host, firewall hanya membuka TCP 8000, dan `CRM_CALLBACK_BASE`/`SCM_CALLBACK_BASE`/`HRM_CALLBACK_BASE` diisi IP:port divisi masing-masing. Cadangan internet: ngrok *static domain* sebagai utama dan Cloudflare *quick tunnel* sebagai cadangan kedua.
+- **Jaringan demo**: LAN sebagai jalur utama. Postgres dan API di Docker Compose; Compose hanya mempublish API `8000`, firewall Windows hanya membuka TCP 8000, dan `CRM_BASE_URL`/`SCM_BASE_URL`/`HRM_BASE_URL` diisi IP:port divisi masing-masing. Runbook di `docs/deploy-lan.md`. Tunnel internet (#21) ditunda, bukan bagian gelombang ini.
 - **pgrust**: ditunda, bukan ditolak permanen. Karena *wire- and dialect-compatible* dengan PostgreSQL 18, setelah demo lolos cukup tukar image container dan jalankan ulang test yang sama tanpa mengubah kode aplikasi.
 
 ## Alternatif yang ditolak
