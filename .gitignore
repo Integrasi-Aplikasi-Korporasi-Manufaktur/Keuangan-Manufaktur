@@ -12,3 +12,11 @@ wheels/
 # Local agent configuration
 .omp/
 .claude/
+
+# Node
+node_modules/
+web/test-results/
+web/playwright-report/
+
+# Local env (berisi konfigurasi mesin, jangan di-commit)
+.env

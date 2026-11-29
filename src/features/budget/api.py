@@ -1,0 +1,157 @@
+"""Endpoint BudgetReservation, MaterialBudgetReservation, dan sisa anggaran."""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, Header, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+
+from features.budget import repository
+from shared import idempotency
+from shared.auth import Client, require_any_scope, require_scope
+from shared.db import engine
+from shared.errors import ApiError
+
+router = APIRouter()
+
+RESERVATION_ERRORS = {
+    400: {"description": "Header Idempotency-Key tidak ada, currency salah, atau payload tidak valid"},
+    404: {"description": "Cost center tidak ada"},
+    409: {"description": "Konflik idempotensi atau reservasi sudah ada"},
+    422: {"description": "Anggaran tidak mencukupi"},
+}
+
+
+class BudgetReservationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    manpower_request_id: str = Field(min_length=1)
+    cost_center: str = Field(min_length=1)
+    period: str = Field(pattern=r"^\d{4}-\d{2}$")
+    headcount: int = Field(gt=0)
+    estimated_salary_minor: int = Field(gt=0)
+    currency: str = "IDR"
+
+
+class MaterialBudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    po_code: str = Field(min_length=1)
+    cost_center: str = Field(min_length=1)
+    period: str = Field(pattern=r"^\d{4}-\d{2}$")
+    amount_minor: int = Field(gt=0)
+    currency: str = "IDR"
+
+
+def _currency(value: str) -> None:
+    if value != "IDR":
+        raise ApiError(400, "PAYLOAD_INVALID", "currency harus IDR")
+
+
+def _post(request: Request, key: str | None, payload: dict, hash_payload: dict, actor: str):
+    key = idempotency.require_key(key)
+    payload_hash = json.dumps(hash_payload, sort_keys=True, separators=(",", ":"))
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return JSONResponse(status_code=stored[0], content=stored[1])
+        result = repository.reserve(
+            connection,
+            kind=payload["kind"],
+            external_ref=payload["external_ref"],
+            cost_center=payload["cost_center"],
+            period=payload["period"],
+            amount_minor=payload["amount_minor"],
+            auto_approval_minor=payload["auto_approval_minor"],
+        )
+        response = {
+            "reservation_id": result["reservation_id"],
+            "kind": payload["kind"],
+            "status": result["status"],
+            "amount_minor": result["amount_minor"],
+            "remaining_minor": result["remaining_minor"],
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": actor,
+                "what": f"budget-reservation.post {payload['external_ref']}",
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request.state.request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+    return JSONResponse(status_code=201, content=response)
+
+
+@router.post("/v1/budget-reservations", status_code=201, responses=RESERVATION_ERRORS)
+def create_budget_reservation(
+    body: BudgetReservationRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("payroll:write")),
+):
+    _currency(body.currency)
+    return _post(
+        request,
+        idempotency_key,
+        {
+            "kind": "SALARY",
+            "external_ref": body.manpower_request_id,
+            "cost_center": body.cost_center,
+            "period": body.period,
+            "amount_minor": body.headcount * body.estimated_salary_minor,
+            "auto_approval_minor": 100_000_000,
+        },
+        body.model_dump(mode="json"),
+        client.client_id,
+    )
+
+
+@router.post("/v1/material-budget-reservations", status_code=201, responses=RESERVATION_ERRORS)
+def create_material_budget_reservation(
+    body: MaterialBudgetRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("ap:write")),
+):
+    _currency(body.currency)
+    return _post(
+        request,
+        idempotency_key,
+        {
+            "kind": "MATERIAL",
+            "external_ref": body.po_code,
+            "cost_center": body.cost_center,
+            "period": body.period,
+            "amount_minor": body.amount_minor,
+            "auto_approval_minor": 250_000_000,
+        },
+        body.model_dump(mode="json"),
+        client.client_id,
+    )
+
+
+@router.get("/v1/budgets/{cost_center}/remaining", responses={404: {"description": "Cost center tidak ada"}})
+def budget_remaining(
+    cost_center: str,
+    client: Client = Depends(require_any_scope("payroll:write", "ap:write")),
+) -> dict[str, object]:
+    with engine.connect() as connection:
+        value = repository.remaining(connection, cost_center)
+    if value is None:
+        raise ApiError(404, "COST_CENTER_NOT_FOUND", f"Cost center {cost_center} tidak ada")
+    return {"cost_center": cost_center, "remaining_minor": value}
+
+
+@router.get("/v1/reports/budget")
+def budget_report(
+    client: Client = Depends(require_any_scope("payroll:write", "ap:write")),
+) -> dict[str, object]:
+    return {"budgets": repository.report()}

@@ -1,0 +1,241 @@
+"""Seam HTTP payment maker-checker, callback CRM, dan antrean retry."""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.main import app
+from features.order_to_cash import callbacks
+from shared.db import engine
+
+client = TestClient(app)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length) or b"{}")
+        self.server.requests.append(
+            {"path": self.path, "headers": dict(self.headers), "body": body}
+        )
+        self.send_response(self.server.status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+
+@pytest.fixture
+def crm(monkeypatch):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.requests = []
+    server.status = 200
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("CRM_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def bearer(client_id: str) -> dict[str, str]:
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def create_invoice(unit_price_minor: int = 10_000_000) -> dict:
+    response = client.post(
+        "/v1/invoices",
+        json={
+            "sales_order_id": "SO-PAY-1",
+            "customer_id": "CUST-01",
+            "invoice_date": "2026-11-19",
+            "term_days": 30,
+            "items": [
+                {"description": "Komponen", "quantity": 1, "unit_price_minor": unit_price_minor}
+            ],
+        },
+        headers={**bearer("crm-kel7"), "Idempotency-Key": "invoice:SO-PAY-1"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_payment(amount_minor: int = 11_100_000, headers: dict | None = None):
+    return client.post(
+        "/v1/payments",
+        json={
+            "reference_type": "INVOICE",
+            "reference_id": "INV-SO-PAY-1",
+            "paid_on": "2026-12-01",
+            "amount_minor": amount_minor,
+        },
+        headers={**(headers or bearer("fin-demo")), "Idempotency-Key": "payment:INVOICE:INV-SO-PAY-1"},
+    )
+
+
+def approve(payment_id: int, checker: str = "fin-checker", key: str | None = None):
+    return client.post(
+        f"/v1/payments/{payment_id}/approve",
+        headers={
+            **bearer(checker),
+            "Idempotency-Key": key or f"payment-approve:{payment_id}",
+        },
+    )
+
+
+def scalar(query: str) -> int:
+    with engine.connect() as connection:
+        return connection.execute(text(query)).scalar_one()
+
+
+def test_full_payment_approval_posts_journal_and_callback(crm) -> None:
+    invoice = create_invoice()
+    created = create_payment(invoice["total_minor"])
+
+    assert created.status_code == 201, created.text
+    payment = created.json()
+    assert payment["status"] == "PENDING"
+    assert payment["maker"] == "fin-demo"
+
+    approved = approve(payment["payment_id"])
+
+    assert approved.status_code == 200, approved.text
+    body = approved.json()
+    assert body["status"] == "PAID"
+    assert body["checker"] == "fin-checker"
+    assert body["invoice_status"] == "PAID"
+
+    with engine.connect() as connection:
+        status, paid = connection.execute(
+            text("SELECT status, paid_minor FROM invoices")
+        ).one()
+        lines = connection.execute(
+            text(
+                "SELECT account, debit_minor, credit_minor FROM journal_lines"
+                " WHERE entry_id = :id ORDER BY id"
+            ),
+            {"id": body["journal_entry_id"]},
+        ).all()
+    assert (status, paid) == ("PAID", invoice["total_minor"])
+    assert [(line.account, line.debit_minor, line.credit_minor) for line in lines] == [
+        ("Kas", invoice["total_minor"], 0),
+        ("Piutang", 0, invoice["total_minor"]),
+    ]
+
+    assert len(crm.requests) == 1
+    callback = crm.requests[0]
+    assert callback["path"] == "/api/v1/external/invoices/INV-SO-PAY-1/payment-callback"
+    assert callback["headers"]["Idempotency-Key"] == "invoice:SO-PAY-1"
+    assert callback["body"]["status"] == "PAID"
+    assert callback["body"]["paid_minor"] == invoice["total_minor"]
+    assert callback["body"]["outstanding_minor"] == 0
+    assert scalar("SELECT status FROM callback_attempts") == "SENT"
+    assert scalar("SELECT attempts FROM callback_attempts") == 1
+
+
+def test_partial_payment_maps_to_partial(crm) -> None:
+    create_invoice()
+    payment = create_payment(5_000_000).json()
+
+    approved = approve(payment["payment_id"])
+
+    assert approved.status_code == 200
+    assert approved.json()["invoice_status"] == "PARTIALLY_PAID"
+    assert crm.requests[0]["body"]["status"] == "PARTIAL"
+    assert crm.requests[0]["body"]["outstanding_minor"] == 6_100_000
+    assert scalar("SELECT status FROM invoices") == "PARTIALLY_PAID"
+
+
+def test_maker_cannot_approve_own_payment() -> None:
+    create_invoice()
+    payment = create_payment(5_000_000).json()
+
+    response = approve(payment["payment_id"], checker="fin-demo")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "SELF_APPROVAL"
+    assert scalar("SELECT status FROM payments") == "PENDING"
+
+
+def test_payment_replay_is_idempotent(crm) -> None:
+    invoice = create_invoice()
+    first = create_payment(invoice["total_minor"])
+    second = create_payment(invoice["total_minor"])
+    paid = approve(first.json()["payment_id"])
+    replay = approve(first.json()["payment_id"])
+
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
+    assert paid.status_code == replay.status_code == 200
+    assert paid.json() == replay.json()
+    assert scalar("SELECT count(*) FROM payments") == 1
+    assert scalar("SELECT count(*) FROM callback_attempts") == 1
+    assert scalar("SELECT count(*) FROM journal_entries") == 2  # invoice + payment
+    assert len(crm.requests) == 1
+
+
+def test_payment_validates_reference_and_scope() -> None:
+    create_invoice()
+    overpay = create_payment(20_000_000)
+    unknown = client.post(
+        "/v1/payments",
+        json={
+            "reference_type": "INVOICE",
+            "reference_id": "INV-TIDAK-ADA",
+            "paid_on": "2026-12-01",
+            "amount_minor": 1,
+        },
+        headers={**bearer("fin-demo"), "Idempotency-Key": "payment:INVOICE:INV-TIDAK-ADA"},
+    )
+    no_scope = create_payment(5_000_000, headers=bearer("crm-kel7"))
+
+    assert overpay.status_code == 422
+    assert overpay.json()["error"]["code"] == "PAYMENT_EXCEEDS_RECEIVABLE"
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "INVOICE_NOT_FOUND"
+    assert no_scope.status_code == 403
+
+
+def test_failed_callback_is_retried_with_same_key(crm) -> None:
+    crm.status = 500
+    create_invoice()
+    payment = create_payment(5_000_000).json()
+    assert approve(payment["payment_id"]).status_code == 200
+
+    assert scalar("SELECT status FROM callback_attempts") == "PENDING"
+    assert scalar("SELECT attempts FROM callback_attempts") == 1
+    assert scalar("SELECT last_error FROM callback_attempts") == "HTTP 500"
+
+    crm.status = 200
+    assert callbacks.retry_pending() == 1
+
+    assert scalar("SELECT status FROM callback_attempts") == "SENT"
+    assert scalar("SELECT attempts FROM callback_attempts") == 2
+    assert len(crm.requests) == 2
+    assert {request["headers"]["Idempotency-Key"] for request in crm.requests} == {
+        "invoice:SO-PAY-1"
+    }
+    assert crm.requests[0]["body"] == crm.requests[1]["body"]
+
+
+def test_payment_survives_engine_restart(crm) -> None:
+    create_invoice()
+    payment = create_payment(5_000_000).json()
+    first = approve(payment["payment_id"])
+    engine.dispose()
+
+    second = approve(payment["payment_id"])
+
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert scalar("SELECT count(*) FROM payments") == 1
+    assert scalar("SELECT count(*) FROM journal_entries") == 2

@@ -1,0 +1,6 @@
+# Overlay khusus backend host: publish PostgreSQL ke loopback.
+# Jangan dipakai untuk demo LAN; compose.yaml sengaja tidak membuka port database.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"

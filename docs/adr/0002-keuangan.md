@@ -18,3 +18,7 @@ Format `payroll_run_id` dan `period`, deployment, data contoh, dan konfirmasi no
 ## Catatan koreksi 2026-11-24
 
 Pemicu invoice AR dikoreksi menjadi status `SHIPPED`. `PARTIALLY_PAID` adalah status internal; boundary callback memakai `PARTIAL`. Klaim bahwa kontrak dan endpoint `/v1` belum diputus dihapus; format `payroll_run_id` dan `period` masih terbuka. Alur tetap asumsi simulasi praktikum.
+
+Catatan struktur 2026-11-26: ADR ini tetap di `docs/adr/` karena bersifat lintas fitur. Implementasi lanjutan mengikuti struktur feature-based di `AGENTS.md` bagian "Struktur proyek".
+
+Catatan 2026-11-29: butir deployment yang terbuka ditutup oleh [ADR 0006](./0006-stack-postgres-fastapi-vue.md); stack dan jangkauan jaringan demo diputuskan di sana.
