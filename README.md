@@ -148,7 +148,7 @@ docker compose --profile dev up -d --build api-dev
 
 Backend punya dua jalur setara. `make dev` menjalankan uvicorn di dalam container dengan `src/` di-mount dan `--reload`, tanpa perlu Python di host. `npm run dev:backend` menjalankan uvicorn di host memakai `.env`; PostgreSQL tersedia di `127.0.0.1:${POSTGRES_PORT}` (loopback saja, tidak terbuka ke LAN). Efek reload keduanya sama.
 
-Kedua mode memakai port 8000. `make dev`, `make up`, dan `npm run dev:backend` menghentikan backend mode lain otomatis. Bila uvicorn host sedang jalan, hentikan dengan `Ctrl+C` sebelum memakai `make dev` atau `make up` — Makefile tidak menghentikan proses host.
+Kedua mode memakai port 8000, jadi hanya satu yang boleh hidup. `make up` menyalakan `db` + `api` untuk demo LAN; `make dev` menggantikan `api` dengan `api-dev`. Untuk jalur host, hentikan container `api`/`api-dev` dengan `docker compose stop api api-dev` sebelum menjalankan backend. Uvicorn host dihentikan dengan `Ctrl+C` bila ingin kembali ke Docker; Makefile tidak menghentikan proses host.
 
 **Dev frontend (Vite)**
 
@@ -198,8 +198,8 @@ npm install            # sekali: dependency root + web
 uv sync                # sekali, untuk backend host
 
 # terminal 1
-npm run db:up          # opsional, bila ingin DB aktif tanpa menyalakan backend
-npm run dev:backend    # FastAPI host :8000 dengan reload; DB overlay :5433 otomatis
+npm run db:up          # atau: make db-up — DB saja di 127.0.0.1:5433
+npm run dev:backend    # FastAPI host :8000 dengan reload
 
 # terminal 2
 npm run dev            # Vite :5173, proxy ke :8000
@@ -208,19 +208,19 @@ npm run dev            # Vite :5173, proxy ke :8000
 Atau sekali jalan:
 
 ```bash
-npm run dev:all        # backend + frontend; DB dijamin hidup oleh dev:backend
+npm run dev:all        # jalankan setelah DB aktif
 ```
 
 | Perintah | Fungsi |
 |---|---|
 | `npm run db:up` | Nyalakan PostgreSQL di Docker |
 | `npm run dev` | Frontend Vite `:5173` |
-| `npm run dev:backend` | Backend host `:8000`, `uvicorn --reload`; DB overlay otomatis |
+| `npm run dev:backend` | Backend host `:8000`, `uvicorn --reload` |
 | `npm run dev:all` | Backend + frontend dengan label log |
 | `npm run build` | Build `web/dist` |
 | `npm run test:e2e` | Playwright (API harus hidup) |
 
-`dev:backend` membaca `.env`, lalu menjalankan uvicorn dari virtualenv `uv`. Sebelum start, script menghentikan container `api`/`api-dev` bila hidup dan memastikan PostgreSQL berjalan dengan overlay host di `127.0.0.1:${POSTGRES_PORT}`; `npm run db:up` jadi opsional. Uvicorn host harus dihentikan dengan `Ctrl+C` bila ingin pindah ke `make dev` atau `make up`.
+`dev:backend` hanya menjalankan uvicorn dari virtualenv `uv` memakai `.env`; ia tidak menyentuh Docker. Pastikan container `api`/`api-dev` sudah dihentikan dan DB aktif lewat `npm run db:up` atau `make db-up`, karena `DATABASE_URL` di `.env` menunjuk `127.0.0.1:${POSTGRES_PORT}`. Uvicorn host harus dihentikan dengan `Ctrl+C` bila ingin pindah ke `make dev` atau `make up`.
 
 `make dev` tetap setara, tetapi backend-nya berjalan di Docker dengan mount `src/`. Pilih salah satu; jangan keduanya.
 
@@ -233,6 +233,7 @@ Semua perintah di atas punya pintasan:
 ```bash
 make up          # build + jalankan
 make dev         # backend reload (mount src/)
+make db-up       # PostgreSQL saja lewat overlay host :5433
 make down
 make reset       # hapus volume database
 make ps
@@ -283,6 +284,7 @@ Dashboard di `:8000` menyajikan `web/dist` dari image, bukan sumber Vite. Saat m
 |---|---|---|
 | `make up` | Build + jalankan | `docker compose up -d --build` |
 | `make dev` | Backend reload | `docker compose --profile dev up -d --build api-dev` |
+| `make db-up` | PostgreSQL saja | `docker compose -f compose.yaml -f compose.host.yaml up -d db` |
 | `make down` | Hentikan | `docker compose --profile dev down` |
 | `make reset` | Hapus volume database | `docker compose --profile dev down -v` |
 | `make ps` | Status container | `docker compose --profile dev ps` |

@@ -5,7 +5,6 @@
   "scripts": {
     "db:up": "docker compose -f compose.yaml -f compose.host.yaml up -d db",
     "dev": "npm --prefix web run dev",
-    "predev:backend": "docker compose stop api api-dev >/dev/null 2>&1 || true; docker compose -f compose.yaml -f compose.host.yaml up -d db",
     "dev:backend": "set -a && . ./.env && set +a && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload",
     "dev:all": "concurrently -n backend,frontend -c magenta,cyan \"npm run dev:backend\" \"npm run dev\"",
     "build": "npm --prefix web run build",
