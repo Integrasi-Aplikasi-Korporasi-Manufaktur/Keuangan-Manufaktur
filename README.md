@@ -461,6 +461,8 @@ Payload ringkas dan payload HRM sama-sama diterima. `payroll_run_id`, `run_id`, 
 
 Baris diagregasi per cost center. Jurnal `Dr Beban Gaji (gross) / Cr Utang Gaji (net) / Cr Utang PPh 21 / Cr Utang BPJS`. Gagal: `400 PAYROLL_RUN_INVALID`, `400 PAYROLL_TOTAL_INVALID`, `400 PAYROLL_LINE_INVALID`, `400 PAYROLL_COMPONENT_MISMATCH`, `409 PAYROLL_EXISTS`, `422 PAYROLL_TOTAL_MISMATCH`.
 
+`crm_commission_minor` diterima sebagai informasi baris, bukan dihitung ulang. Komisi/fee sales dihitung CRM; nilai yang dipakai jurnal adalah `net_salary_minor` (harus sudah termasuk komisi) dan `gross_salary_minor = net + PPh 21 + BPJS`.
+
 ###### `GET /v1/payroll-accruals/{run_id}`
 
 ```json
@@ -718,6 +720,7 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 - Periode tertutup menolak mutasi uang dan biaya dengan `422 PERIOD_CLOSED`; tutup buku baru boleh setelah tanggal 5 bulan berikutnya, buka kembali butuh `approval_ref`.
 - Anggaran disimpan per `(cost_center, period)`; reservasi bahan satu per `po_code` dan dipakai bersama oleh `purchase-orders` dan `material-budget-reservations`. Reservasi yang sudah dilepas tidak bisa dipakai ulang.
 - Diskon quotation dihitung stateless: kuantitas `>=500` = 10%, `>=100` = 5%, selain itu 0%. CRM yang menerapkan ke `line_total`.
+- Batas hitung: diskon quotation, harga bersih, dan komisi/fee sales dihitung CRM. Keuangan menghitung PPN 11%, total invoice, jurnal, dan laporan; `POST /v1/invoices` menerima harga bersih per item, bukan nilai sebelum diskon.
 
 Contoh alur HTTP yang bisa dijalankan ada di `examples/api_demo.py`; demo ini memakai database demo yang sudah di-seed.
 
