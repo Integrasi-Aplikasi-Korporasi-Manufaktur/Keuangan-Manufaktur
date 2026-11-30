@@ -40,13 +40,12 @@ def advance(headers: dict[str, str] | None = None, body: dict | None = None, key
     )
 
 
-def create_invoice() -> None:
-    response = client.post(
+def create_invoice(body: dict | None = None, key: str = "invoice:SO-INV-1"):
+    return client.post(
         "/v1/invoices",
-        json=INVOICE,
-        headers={**bearer(), "Idempotency-Key": "invoice:SO-INV-1"},
+        json=body or INVOICE,
+        headers={**bearer(), "Idempotency-Key": key},
     )
-    assert response.status_code == 201, response.text
 
 
 def check(limit: int = 50_000_000, order: int = 20_000_000) -> dict:
@@ -70,7 +69,7 @@ def scalar(query: str) -> int:
 
 
 def test_credit_check_uses_unpaid_invoices_and_advances() -> None:
-    create_invoice()
+    assert create_invoice().status_code == 201
     assert advance().status_code == 201
 
     body = check()
@@ -171,3 +170,117 @@ def test_advance_survives_engine_restart() -> None:
     assert second.status_code == 201
     assert second.json() == first.json()
     assert scalar("SELECT count(*) FROM customer_advances") == 1
+
+
+def test_invoice_applies_existing_advance() -> None:
+    assert advance().status_code == 201
+    response = create_invoice(
+        {**INVOICE, "sales_order_id": "SO-DP-1"},
+        key="invoice:SO-DP-1",
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "PARTIALLY_PAID"
+    assert body["advance_applied_minor"] == 5_000_000
+    assert body["receivable_minor"] == 6_100_000
+    assert body["total_minor"] == 11_100_000
+
+    with engine.connect() as connection:
+        lines = connection.execute(
+            text(
+                "SELECT account, debit_minor, credit_minor FROM journal_lines"
+                " WHERE entry_id = :id ORDER BY id"
+            ),
+            {"id": body["journal_entry_id"]},
+        ).all()
+        callback = connection.execute(
+            text("SELECT target, status, payload_json FROM callback_attempts")
+        ).one()
+        advance_row = connection.execute(
+            text("SELECT remaining_minor, status FROM customer_advances")
+        ).one()
+
+    assert [(line.account, line.debit_minor, line.credit_minor) for line in lines] == [
+        ("Piutang", 6_100_000, 0),
+        ("Pendapatan", 0, 10_000_000),
+        ("PPN Keluar", 0, 1_100_000),
+        ("CustomerAdvance", 5_000_000, 0),
+    ]
+    assert (advance_row.remaining_minor, advance_row.status) == (0, "APPLIED")
+    assert callback.target == "CRM"
+    assert callback.status == "PENDING"
+    payload = json.loads(callback.payload_json)
+    assert payload["status"] == "PARTIAL"
+    assert payload["paid_minor"] == 5_000_000
+    assert payload["outstanding_minor"] == 6_100_000
+
+
+def test_late_advance_applies_to_existing_invoice() -> None:
+    assert create_invoice().status_code == 201
+    response = advance(
+        body={**ADVANCE, "sales_order_id": "SO-INV-1"},
+        key="customer-advance:SO-INV-1",
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "APPLIED"
+    assert body["remaining_minor"] == 0
+    assert body["advance_applied_minor"] == 5_000_000
+    assert body["applied_invoice_no"] == "INV-SO-INV-1"
+
+    with engine.connect() as connection:
+        invoice = connection.execute(
+            text(
+                "SELECT advance_applied_minor, status FROM invoices"
+                " WHERE invoice_no = 'INV-SO-INV-1'"
+            )
+        ).one()
+        lines = connection.execute(
+            text(
+                "SELECT account, debit_minor, credit_minor FROM journal_lines"
+                " WHERE entry_id = :id ORDER BY id"
+            ),
+            {"id": body["application_journal_entry_id"]},
+        ).all()
+        callback_count = connection.execute(
+            text("SELECT count(*) FROM callback_attempts")
+        ).scalar_one()
+
+    assert (invoice.advance_applied_minor, invoice.status) == (5_000_000, "PARTIALLY_PAID")
+    assert [(line.account, line.debit_minor, line.credit_minor) for line in lines] == [
+        ("CustomerAdvance", 5_000_000, 0),
+        ("Piutang", 0, 5_000_000),
+    ]
+    assert callback_count == 1
+
+
+def test_advance_can_fully_cover_invoice() -> None:
+    assert advance(
+        body={**ADVANCE, "amount_minor": 20_000_000},
+        key="customer-advance:SO-DP-1:full",
+    ).status_code == 201
+    response = create_invoice(
+        {**INVOICE, "sales_order_id": "SO-DP-1"},
+        key="invoice:SO-DP-1:full",
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "PAID"
+    assert body["receivable_minor"] == 0
+    assert body["advance_applied_minor"] == 11_100_000
+
+    with engine.connect() as connection:
+        advance_row = connection.execute(
+            text("SELECT remaining_minor, status FROM customer_advances")
+        ).one()
+        callback = connection.execute(
+            text("SELECT payload_json FROM callback_attempts")
+        ).one()
+    assert (advance_row.remaining_minor, advance_row.status) == (8_900_000, "OPEN")
+    payload = json.loads(callback.payload_json)
+    assert payload["status"] == "PAID"
+    assert payload["paid_minor"] == 11_100_000
+    assert payload["outstanding_minor"] == 0

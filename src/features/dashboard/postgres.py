@@ -33,8 +33,9 @@ def snapshot(*, period: str | None, as_of: str, limit: int = 50) -> dict[str, ob
         receivable_rows = connection.execute(
             text(
                 "SELECT customer_id, due_date, total_minor - paid_minor - credited_minor"
-                " AS outstanding FROM invoices"
-                " WHERE total_minor - paid_minor - credited_minor > 0"
+                " - advance_applied_minor AS outstanding FROM invoices"
+                " WHERE total_minor - paid_minor - credited_minor"
+                " - advance_applied_minor > 0"
                 " ORDER BY customer_id, due_date"
             )
         ).all()
