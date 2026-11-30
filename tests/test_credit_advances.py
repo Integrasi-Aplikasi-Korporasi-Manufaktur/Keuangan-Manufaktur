@@ -276,11 +276,14 @@ def test_advance_can_fully_cover_invoice() -> None:
         advance_row = connection.execute(
             text("SELECT remaining_minor, status FROM customer_advances")
         ).one()
-        callback = connection.execute(
-            text("SELECT payload_json FROM callback_attempts")
-        ).one()
+        callback_rows = connection.execute(
+            text("SELECT method, url, payload_json FROM callback_attempts ORDER BY id")
+        ).all()
     assert (advance_row.remaining_minor, advance_row.status) == (8_900_000, "OPEN")
-    payload = json.loads(callback.payload_json)
+    assert [row.method for row in callback_rows] == ["POST", "PATCH"]
+    payload = json.loads(callback_rows[0].payload_json)
     assert payload["status"] == "PAID"
     assert payload["paid_minor"] == 11_100_000
     assert payload["outstanding_minor"] == 0
+    assert callback_rows[1].url.endswith("/sales-orders/SO-DP-1/status")
+    assert json.loads(callback_rows[1].payload_json) == {"status": "COMPLETED"}

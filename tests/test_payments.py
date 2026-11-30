@@ -22,11 +22,13 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length) or b"{}")
         self.server.requests.append(
-            {"path": self.path, "headers": dict(self.headers), "body": body}
+            {"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}
         )
         self.send_response(self.server.status)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    do_PATCH = do_POST
 
     def log_message(self, format: str, *args) -> None:
         pass
@@ -131,15 +133,27 @@ def test_full_payment_approval_posts_journal_and_callback(crm) -> None:
         ("Piutang", 0, invoice["total_minor"]),
     ]
 
-    assert len(crm.requests) == 1
+    assert len(crm.requests) == 2
     callback = crm.requests[0]
+    assert callback["method"] == "POST"
     assert callback["path"] == "/api/v1/external/invoices/INV-SO-PAY-1/payment-callback"
     assert callback["headers"]["Idempotency-Key"] == "invoice:SO-PAY-1"
     assert callback["body"]["status"] == "PAID"
     assert callback["body"]["paid_minor"] == invoice["total_minor"]
     assert callback["body"]["outstanding_minor"] == 0
-    assert scalar("SELECT status FROM callback_attempts") == "SENT"
-    assert scalar("SELECT attempts FROM callback_attempts") == 1
+    completion = crm.requests[1]
+    assert completion["method"] == "PATCH"
+    assert completion["path"] == "/sales-orders/SO-PAY-1/status"
+    assert completion["headers"]["Idempotency-Key"] == "sales-order-status:SO-PAY-1"
+    assert completion["body"] == {"status": "COMPLETED"}
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT method, status, attempts FROM callback_attempts ORDER BY id")
+        ).all()
+    assert [(row.method, row.status, row.attempts) for row in rows] == [
+        ("POST", "SENT", 1),
+        ("PATCH", "SENT", 1),
+    ]
 
 
 def test_partial_payment_maps_to_partial(crm) -> None:
@@ -178,9 +192,9 @@ def test_payment_replay_is_idempotent(crm) -> None:
     assert paid.status_code == replay.status_code == 200
     assert paid.json() == replay.json()
     assert scalar("SELECT count(*) FROM payments") == 1
-    assert scalar("SELECT count(*) FROM callback_attempts") == 1
+    assert scalar("SELECT count(*) FROM callback_attempts") == 2
     assert scalar("SELECT count(*) FROM journal_entries") == 2  # invoice + payment
-    assert len(crm.requests) == 1
+    assert len(crm.requests) == 2
 
 
 def test_payment_validates_reference_and_scope() -> None:
@@ -207,24 +221,26 @@ def test_payment_validates_reference_and_scope() -> None:
 
 def test_failed_callback_is_retried_with_same_key(crm) -> None:
     crm.status = 500
-    create_invoice()
-    payment = create_payment(5_000_000).json()
+    invoice = create_invoice()
+    payment = create_payment(invoice["total_minor"]).json()
     assert approve(payment["payment_id"]).status_code == 200
 
-    assert scalar("SELECT status FROM callback_attempts") == "PENDING"
-    assert scalar("SELECT attempts FROM callback_attempts") == 1
-    assert scalar("SELECT last_error FROM callback_attempts") == "HTTP 500"
+    assert scalar("SELECT count(*) FROM callback_attempts WHERE status = 'PENDING'") == 2
+    assert scalar("SELECT attempts FROM callback_attempts ORDER BY id LIMIT 1") == 1
+    assert scalar("SELECT last_error FROM callback_attempts ORDER BY id LIMIT 1") == "HTTP 500"
 
     crm.status = 200
-    assert callbacks.retry_pending() == 1
+    assert callbacks.retry_pending() == 2
 
-    assert scalar("SELECT status FROM callback_attempts") == "SENT"
-    assert scalar("SELECT attempts FROM callback_attempts") == 2
-    assert len(crm.requests) == 2
+    assert scalar("SELECT count(*) FROM callback_attempts WHERE status = 'SENT'") == 2
+    assert scalar("SELECT attempts FROM callback_attempts ORDER BY id LIMIT 1") == 2
+    assert len(crm.requests) == 4
     assert {request["headers"]["Idempotency-Key"] for request in crm.requests} == {
-        "invoice:SO-PAY-1"
+        "invoice:SO-PAY-1",
+        "sales-order-status:SO-PAY-1",
     }
-    assert crm.requests[0]["body"] == crm.requests[1]["body"]
+    assert crm.requests[0]["body"] == crm.requests[2]["body"]
+    assert crm.requests[1]["body"] == crm.requests[3]["body"]
 
 
 def test_callback_fails_closed_without_key(monkeypatch) -> None:

@@ -48,6 +48,25 @@ def _enqueue_invoice_callback(
     )
 
 
+def _enqueue_sales_order_completion(
+    connection,
+    *,
+    sales_order_id: str,
+    request_id: str,
+    payment_id: int | None = None,
+) -> int:
+    return callbacks.enqueue(
+        connection,
+        target="CRM",
+        url=f"{callbacks.crm_base_url()}/sales-orders/{sales_order_id}/status",
+        method="PATCH",
+        payload={"status": "COMPLETED"},
+        key=f"sales-order-status:{sales_order_id}",
+        request_id=request_id,
+        payment_id=payment_id,
+    )
+
+
 def _insert(payload: dict, key: str, payload_hash: str, client_id: str, request_id: str) -> tuple[int, dict]:
     invoice_no = f"INV-{payload['sales_order_id']}"
     with engine.begin() as connection:
@@ -172,6 +191,12 @@ def _insert(payload: dict, key: str, payload_hash: str, client_id: str, request_
                 outstanding_minor=receivable,
                 request_id=request_id,
             )
+            if status == "PAID":
+                _enqueue_sales_order_completion(
+                    connection,
+                    sales_order_id=payload["sales_order_id"],
+                    request_id=request_id,
+                )
 
         for line_no, item in enumerate(payload["items"], start=1):
             connection.execute(
@@ -360,6 +385,12 @@ def _insert_advance(
                 outstanding_minor=remaining_after,
                 request_id=request_id,
             )
+            if remaining_after == 0:
+                _enqueue_sales_order_completion(
+                    connection,
+                    sales_order_id=sales_order_id,
+                    request_id=request_id,
+                )
 
         remaining = payload["amount_minor"] - applied
         if applied:
@@ -730,11 +761,11 @@ def _approve(
     payload_hash: str,
     checker: str,
     request_id: str,
-) -> tuple[int, dict, int | None]:
+) -> tuple[int, dict, list[int]]:
     with engine.begin() as connection:
         stored = idempotency.read(connection, key, payload_hash)
         if stored is not None:
-            return stored[0], stored[1], None
+            return stored[0], stored[1], []
 
         payment = connection.execute(
             text(
@@ -756,7 +787,7 @@ def _approve(
             )
         ensure_open(connection, payment.paid_on.isoformat()[:7])
 
-        attempt_id: int | None = None
+        attempt_ids: list[int] = []
         reference_status = ""
         extra: dict[str, object] = {}
         if payment.reference_type == "INVOICE":
@@ -813,16 +844,27 @@ def _approve(
                     "id": invoice.id,
                 },
             )
-            attempt_id = _enqueue_invoice_callback(
-                connection,
-                invoice_no=invoice.invoice_no,
-                sales_order_id=invoice.sales_order_id,
-                status=payment_status(reference_status),
-                paid_minor=payment.amount_minor,
-                outstanding_minor=outstanding - payment.amount_minor,
-                request_id=request_id,
-                payment_id=payment_id,
+            attempt_ids.append(
+                _enqueue_invoice_callback(
+                    connection,
+                    invoice_no=invoice.invoice_no,
+                    sales_order_id=invoice.sales_order_id,
+                    status=payment_status(reference_status),
+                    paid_minor=payment.amount_minor,
+                    outstanding_minor=outstanding - payment.amount_minor,
+                    request_id=request_id,
+                    payment_id=payment_id,
+                )
             )
+            if reference_status == "PAID":
+                attempt_ids.append(
+                    _enqueue_sales_order_completion(
+                        connection,
+                        sales_order_id=invoice.sales_order_id,
+                        request_id=request_id,
+                        payment_id=payment_id,
+                    )
+                )
             extra["invoice_status"] = reference_status
         elif payment.reference_type == "VENDOR_BILL":
             bill = connection.execute(
@@ -867,22 +909,24 @@ def _approve(
                 ),
                 {"amount": payment.amount_minor, "status": reference_status, "id": bill.id},
             )
-            attempt_id = callbacks.enqueue(
-                connection,
-                target="SCM",
-                url=(
-                    f"{callbacks.scm_base_url()}/api/v1/external/vendor-bills/"
-                    f"{bill.bill_no}/status"
-                ),
-                payload={
-                    "bill_no": bill.bill_no,
-                    "status": "PAID" if reference_status == "PAID" else "UNPAID",
-                    "payable_minor": bill.payable_minor,
-                    "currency": "IDR",
-                },
-                key=f"vendor-bill:{bill.bill_no}",
-                request_id=request_id,
-                payment_id=payment_id,
+            attempt_ids.append(
+                callbacks.enqueue(
+                    connection,
+                    target="SCM",
+                    url=(
+                        f"{callbacks.scm_base_url()}/api/v1/external/vendor-bills/"
+                        f"{bill.bill_no}/status"
+                    ),
+                    payload={
+                        "bill_no": bill.bill_no,
+                        "status": "PAID" if reference_status == "PAID" else "UNPAID",
+                        "payable_minor": bill.payable_minor,
+                        "currency": "IDR",
+                    },
+                    key=f"vendor-bill:{bill.bill_no}",
+                    request_id=request_id,
+                    payment_id=payment_id,
+                )
             )
         elif payment.reference_type in ("PAYROLL_PPH21", "PAYROLL_BPJS"):
             payroll = connection.execute(
@@ -986,23 +1030,25 @@ def _approve(
                 ),
                 {"amount": payment.amount_minor, "status": reference_status, "id": payroll.id},
             )
-            attempt_id = callbacks.enqueue(
-                connection,
-                target="HRM",
-                url=(
-                    f"{callbacks.hrm_base_url()}/api/v1/external/payroll/"
-                    f"{payroll.run_id}/payment-callback"
-                ),
-                payload={
-                    "payment_status": "PAID" if reference_status == "PAID" else "UNPAID",
-                    "finance_ref": f"FIN-{payroll.run_id}",
-                    "amount_minor": payment.amount_minor,
-                    "currency": "IDR",
-                    "note": f"Pembayaran payroll {payroll.run_id}",
-                },
-                key=f"payroll-accrual:{payroll.run_id}:{payroll.period}",
-                request_id=request_id,
-                payment_id=payment_id,
+            attempt_ids.append(
+                callbacks.enqueue(
+                    connection,
+                    target="HRM",
+                    url=(
+                        f"{callbacks.hrm_base_url()}/api/v1/external/payroll/"
+                        f"{payroll.run_id}/payment-callback"
+                    ),
+                    payload={
+                        "payment_status": "PAID" if reference_status == "PAID" else "UNPAID",
+                        "finance_ref": f"FIN-{payroll.run_id}",
+                        "amount_minor": payment.amount_minor,
+                        "currency": "IDR",
+                        "note": f"Pembayaran payroll {payroll.run_id}",
+                    },
+                    key=f"payroll-accrual:{payroll.run_id}:{payroll.period}",
+                    request_id=request_id,
+                    payment_id=payment_id,
+                )
             )
         else:
             raise ApiError(
@@ -1048,14 +1094,14 @@ def _approve(
             },
         )
         idempotency.write(connection, key, payload_hash, 200, response)
-        return 200, response, attempt_id
+        return 200, response, attempt_ids
 
 
 def approve_payment(
     *, payment_id: int, key: str, payload_hash: str, checker: str, request_id: str
 ) -> tuple[int, dict]:
     try:
-        status, response, attempt_id = _approve(
+        status, response, attempt_ids = _approve(
             payment_id, key, payload_hash, checker, request_id
         )
     except IntegrityError:
@@ -1064,6 +1110,6 @@ def approve_payment(
         if stored is not None:
             return stored
         raise ApiError(409, "PAYMENT_NOT_PENDING", "Pembayaran sudah diproses") from None
-    if attempt_id is not None:
+    for attempt_id in attempt_ids:
         callbacks.attempt(attempt_id)
     return status, response

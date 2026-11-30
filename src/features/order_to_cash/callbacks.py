@@ -92,12 +92,13 @@ def enqueue(
     key: str,
     request_id: str,
     payment_id: int | None = None,
+    method: str = "POST",
 ) -> int:
     return connection.execute(
         text(
             "INSERT INTO callback_attempts (payment_id, target, url, payload_json,"
-            " idempotency_key, request_id)"
-            " VALUES (:payment_id, :target, :url, :payload_json, :key, :request_id)"
+            " idempotency_key, request_id, method)"
+            " VALUES (:payment_id, :target, :url, :payload_json, :key, :request_id, :method)"
             " RETURNING id"
         ),
         {
@@ -107,6 +108,7 @@ def enqueue(
             "payload_json": json.dumps(payload, sort_keys=True),
             "key": key,
             "request_id": request_id,
+            "method": method,
         },
     ).scalar_one()
 
@@ -116,7 +118,7 @@ def attempt(attempt_id: int) -> None:
     with engine.begin() as connection:
         row = connection.execute(
             text(
-                "SELECT target, url, payload_json, idempotency_key, request_id"
+                "SELECT target, url, payload_json, idempotency_key, request_id, method"
                 " FROM callback_attempts"
                 " WHERE id = :id AND status = 'PENDING' FOR UPDATE"
             ),
@@ -126,7 +128,8 @@ def attempt(attempt_id: int) -> None:
             return
         error: str | None = None
         try:
-            response = httpx.post(
+            response = httpx.request(
+                row.method,
                 row.url,
                 json=json.loads(row.payload_json),
                 headers=_headers(row.target, row.idempotency_key, row.request_id),
