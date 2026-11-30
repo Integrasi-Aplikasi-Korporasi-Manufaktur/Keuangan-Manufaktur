@@ -70,7 +70,7 @@ npm run dev:all    # backend :8000 + frontend :5173
 | `SCM_BASE_URL` | `http://127.0.0.1:9001` | Base URL callback status vendor bill dan vendor debit note ke SCM |
 | `HRM_BASE_URL` | `http://127.0.0.1:9002` | Base URL callback `PaymentStatus` payroll ke HRM |
 | `HRM_CLIENT_ID` / `HRM_CLIENT_SECRET` | `kel2_keuangan` / `secret-kel2-keuangan` | Kredensial OAuth demo untuk callback ke HRM |
-| `CRM_API_KEY` / `SCM_API_KEY` | `secret-crm-demo` / `secret-scm-demo` | Kunci callback ke CRM/SCM; ganti dengan key asli dari mitra |
+| `CRM_API_KEY` / `SCM_API_KEY` | `finance-dev-key` / `secret-scm-demo` | Kunci callback ke CRM/SCM; `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM |
 | `CALLBACK_ALLOW_UNAUTHENTICATED` | `1` | `1` hanya untuk demo; produksi `0` agar callback tanpa key gagal dan masuk retry |
 
 Tanpa `.env`, Compose memakai default yang sama; `npm run dev:backend` membutuhkan `.env` karena membaca `DATABASE_URL` dari sana.
