@@ -344,6 +344,16 @@ Dashboard di `:8000` menyajikan `web/dist` dari image, bukan sumber Vite. Saat m
 | GET | `/v1/journal-entries/{entry_id}` | Bearer + scope `internal:write` |
 | GET | `/` dan aset | dashboard Vue |
 
+Semua endpoint bisnis juga menerima `X-API-Key` selain Bearer. Key disimpan sebagai hash di tabel `api_keys` dan dibuat sekali dengan:
+
+```bash
+docker compose run --rm -T api python scripts/manage_api_key.py create \
+  --name keuangan \
+  --scopes dashboard:read,ar:write,ap:write,payroll:write,internal:write
+```
+
+Plaintext key hanya dicetak sekali. `list` dan `revoke` tersedia di skrip yang sama.
+
 - Error selalu `{"error": {"code", "message", "request_id"}}`.
 - `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response.
 - Uang disimpan sebagai integer satuan minor dengan `currency` `IDR`.
@@ -471,7 +481,7 @@ Anggaran disimpan per `(cost_center, period)`. `POST /v1/budget-reservations` me
 
 Alur SCM: `POST /v1/purchase-orders` membentuk `MaterialBudgetReservation`; `POST /v1/goods-receipts` mencatat penerimaan; `POST /v1/vendor-bills` melakukan *three-way match* eksak, membentuk utang, melepas reservasi bahan, dan mengirim status ke SCM. `POST /v1/material-consumptions` mengakui utang dan HPP konsinyasi; `POST /v1/production-costs` mencatat biaya per order. `POST /v1/vendor-debit-notes` membuat klaim balik dari CreditNote yang sudah ada dan mengirimkannya ke SCM.
 
-Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`, `total_minor`, baris `cost_center`/`amount_minor`) maupun payload HRM (`run_id`/`batch_code`, `total_net_minor`, baris karyawan dengan `net_salary_minor`). Baris HRM diagregasi per cost center; jurnal `Dr Beban Gaji / Cr Utang Gaji` memakai total net. `GET /v1/payroll-accruals/{run_id}` mengembalikan `payment_status` dan `finance_ref`. Pembayaran memakai `POST /v1/payments` dengan `reference_type` `PAYROLL`, lalu approval mengirim callback ke HRM. `reference_type` `VENDOR_BILL` mengirim status pelunasan ke SCM.
+Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`, `total_minor`, baris `cost_center`/`amount_minor`) maupun payload HRM (`run_id`/`batch_code`, `total_net_minor`, baris karyawan dengan `net_salary_minor`, `gross_salary_minor`, `tax_pph21_minor`, `bpjs_deduction_minor`). Baris diagregasi per cost center; jurnal `Dr Beban Gaji` sebesar gross, `Cr Utang Gaji` sebesar net, `Cr Utang PPh 21`, dan `Cr Utang BPJS`. `GET /v1/payroll-accruals/{run_id}` mengembalikan `payment_status`, `finance_ref`, dan sisa PPh/BPJS. Pembayaran net memakai `reference_type` `PAYROLL`; remitansi memakai `PAYROLL_PPH21` atau `PAYROLL_BPJS`, keduanya lewat maker-checker `POST /v1/payments` lalu approve. `reference_type` `VENDOR_BILL` mengirim status pelunasan ke SCM.
 
 ### Database dan migrasi
 
@@ -479,7 +489,7 @@ Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`,
 - `api` menjalankan `alembic upgrade head` sebelum uvicorn start.
 - Database test `<POSTGRES_DB>_test` (default `keuangan_test`) dibuat sekali oleh `deploy/initdb/01-test-db.sh` saat volume pertama diinisialisasi; pytest selalu memakai database ini, bukan database utama.
 - Skema dikelola Alembic di `migrations/versions/`. Jangan menulis DDL manual; revisi yang sudah dipakai tidak diedit, buat revisi baru.
-- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `0010_budget_periods` menambahkan periode anggaran; `0011_invoice_advances` menambahkan `advance_applied_minor` dan memakai DP demo pada invoice. `alembic downgrade 0008` menghapus data seed tersebut.
+- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `0010_budget_periods` menambahkan periode anggaran; `0011_invoice_advances` menambahkan `advance_applied_minor`; `0012_payroll_deductions` menambahkan gross/PPh/BPJS dan tipe pembayaran remitansi; `0013_api_keys` menambahkan API key masuk. `alembic downgrade 0008` menghapus data seed tersebut.
 - pytest dijalankan lewat Compose (`make test`) dan memakai database `<POSTGRES_DB>_test`; `tests/conftest.py` memaksa `DATABASE_URL` ke `TEST_DATABASE_URL` agar suite tidak menulis ke database utama.
 - `tests/test_openapi_contract.py` mengunci daftar path, method, dan status di OpenAPI. Route baru atau kontrak yang berubah harus memperbarui test itu, `API-CONTRACT.md`, dan route FastAPI pada commit yang sama.
 
@@ -507,6 +517,7 @@ migrations/versions/        # revisi Alembic (satu-satunya jalur skema)
 tests/                      # seam HTTP, paritas OpenAPI, auth, dashboard
 web/                        # Vue 3 + Vite + TypeScript + Playwright
 examples/api_demo.py        # demo HTTP ke API berjalan
+scripts/manage_api_key.py   # buat/daftar/cabut API key masuk
 deploy/initdb/              # pembuatan database test
 compose.yaml                # PostgreSQL 18 + API; profil dev: api-dev
 compose.host.yaml           # overlay loopback database untuk backend host
