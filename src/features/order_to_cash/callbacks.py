@@ -55,20 +55,31 @@ def _hrm_token() -> str | None:
     return token
 
 
+def _allow_unauth() -> bool:
+    return os.environ.get("CALLBACK_ALLOW_UNAUTHENTICATED", "1") != "0"
+
+
 def _headers(target: str, key: str, request_id: str) -> dict[str, str]:
     headers = {"Idempotency-Key": key, "X-Request-ID": request_id}
+    allow_unauth = _allow_unauth()
     if target == "HRM":
         token = _hrm_token()
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        elif not allow_unauth:
+            raise RuntimeError("HRM_CLIENT_ID/HRM_CLIENT_SECRET belum diisi")
     elif target == "CRM":
         api_key = os.environ.get("CRM_API_KEY")
         if api_key:
             headers["X-API-Key"] = api_key
+        elif not allow_unauth:
+            raise RuntimeError("CRM_API_KEY belum diisi")
     elif target == "SCM":
         api_key = os.environ.get("SCM_API_KEY")
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
+        elif not allow_unauth:
+            raise RuntimeError("SCM_API_KEY belum diisi")
     return headers
 
 

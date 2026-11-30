@@ -25,8 +25,9 @@ services:
       HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:9002}
       HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
       HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
-      CRM_API_KEY: ${CRM_API_KEY:-}
-      SCM_API_KEY: ${SCM_API_KEY:-}
+      CRM_API_KEY: ${CRM_API_KEY:-secret-crm-demo}
+      SCM_API_KEY: ${SCM_API_KEY:-secret-scm-demo}
+      CALLBACK_ALLOW_UNAUTHENTICATED: ${CALLBACK_ALLOW_UNAUTHENTICATED:-1}
     depends_on:
       db:
         condition: service_healthy
@@ -50,8 +51,9 @@ services:
       HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:9002}
       HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
       HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
-      CRM_API_KEY: ${CRM_API_KEY:-}
-      SCM_API_KEY: ${SCM_API_KEY:-}
+      CRM_API_KEY: ${CRM_API_KEY:-secret-crm-demo}
+      SCM_API_KEY: ${SCM_API_KEY:-secret-scm-demo}
+      CALLBACK_ALLOW_UNAUTHENTICATED: ${CALLBACK_ALLOW_UNAUTHENTICATED:-1}
     depends_on:
       db:
         condition: service_healthy

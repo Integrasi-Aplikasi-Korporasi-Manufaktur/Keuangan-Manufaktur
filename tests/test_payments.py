@@ -227,6 +227,14 @@ def test_failed_callback_is_retried_with_same_key(crm) -> None:
     assert crm.requests[0]["body"] == crm.requests[1]["body"]
 
 
+def test_callback_fails_closed_without_key(monkeypatch) -> None:
+    monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "0")
+    monkeypatch.delenv("CRM_API_KEY", raising=False)
+
+    with pytest.raises(RuntimeError, match="CRM_API_KEY"):
+        callbacks._headers("CRM", "invoice:SO-1", "req-1")
+
+
 def test_payment_survives_engine_restart(crm) -> None:
     create_invoice()
     payment = create_payment(5_000_000).json()
