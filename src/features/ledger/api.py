@@ -7,7 +7,14 @@ from datetime import date, datetime
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
-from features.ledger.repository import balance_sheet, close_period, profit_loss, reopen_period
+from features.ledger.repository import (
+    balance_sheet,
+    close_period,
+    journal_entries,
+    journal_entry,
+    profit_loss,
+    reopen_period,
+)
 from shared.auth import Client, require_scope
 from shared.errors import ApiError
 
@@ -63,3 +70,24 @@ def report_balance_sheet(
     client: Client = Depends(require_scope("internal:write")),
 ) -> dict[str, object]:
     return balance_sheet((as_of or date.today()).isoformat())
+
+
+@router.get("/v1/journal-entries", responses={400: {"description": "Format periode salah"}})
+def list_journal(
+    period: str | None = Query(default=None),
+    account: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    client: Client = Depends(require_scope("internal:write")),
+) -> dict[str, object]:
+    if period is not None:
+        _period(period)
+    return journal_entries(period=period, account=account, limit=limit, offset=offset)
+
+
+@router.get("/v1/journal-entries/{entry_id}", responses={404: {"description": "Jurnal tidak ada"}})
+def get_journal(
+    entry_id: int,
+    client: Client = Depends(require_scope("internal:write")),
+) -> dict[str, object]:
+    return journal_entry(entry_id)

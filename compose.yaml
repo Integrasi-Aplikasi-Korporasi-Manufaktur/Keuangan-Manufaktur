@@ -23,6 +23,10 @@ services:
       CRM_BASE_URL: ${CRM_BASE_URL:-http://127.0.0.1:9000}
       SCM_BASE_URL: ${SCM_BASE_URL:-http://127.0.0.1:9001}
       HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:9002}
+      HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
+      HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
+      CRM_API_KEY: ${CRM_API_KEY:-}
+      SCM_API_KEY: ${SCM_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -44,6 +48,10 @@ services:
       CRM_BASE_URL: ${CRM_BASE_URL:-http://127.0.0.1:9000}
       SCM_BASE_URL: ${SCM_BASE_URL:-http://127.0.0.1:9001}
       HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:9002}
+      HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
+      HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
+      CRM_API_KEY: ${CRM_API_KEY:-}
+      SCM_API_KEY: ${SCM_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

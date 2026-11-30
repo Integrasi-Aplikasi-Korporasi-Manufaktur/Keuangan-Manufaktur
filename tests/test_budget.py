@@ -33,9 +33,12 @@ def reserve(body: dict | None = None, headers: dict | None = None, key: str = "b
     )
 
 
-def remaining(cost_center: str = "WH-01", headers: dict | None = None):
+def remaining(cost_center: str = "WH-01", headers: dict | None = None, period: str | None = None):
+    params = {"period": period} if period else None
     return client.get(
-        f"/v1/budgets/{cost_center}/remaining", headers=headers or bearer("hrm-kel12")
+        f"/v1/budgets/{cost_center}/remaining",
+        params=params,
+        headers=headers or bearer("hrm-kel12"),
     )
 
 
@@ -55,6 +58,47 @@ def test_budget_reservation_and_remaining() -> None:
     assert response.json()["remaining_minor"] == 290_000_000
     assert remaining().json()["remaining_minor"] == 290_000_000
     assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+def test_hrm_payload_and_period_remaining() -> None:
+    response = reserve(
+        body={
+            "manpower_request_id": "MR-HRM",
+            "request_code": "MR-HRM",
+            "cost_center": "WH-01",
+            "department_code": "SCM",
+            "period": "2026-11",
+            "headcount": 2,
+            "estimated_salary_minor": 5_000_000,
+            "amount_minor": 10_000_000,
+            "requester_system": "SCM",
+            "position_title": "Operator",
+            "reason": "Kenaikan volume",
+            "currency": "IDR",
+        },
+        key="budget-reservation:MR-HRM",
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["amount_minor"] == 10_000_000
+    assert remaining(period="2026-11").json()["remaining_minor"] == 290_000_000
+    assert remaining(period="2026-12").json()["remaining_minor"] == 300_000_000
+    assert remaining(period="2026-11").json()["period"] == "2026-11"
+
+    mismatch = reserve(
+        body={
+            "manpower_request_id": "MR-MISMATCH",
+            "cost_center": "WH-01",
+            "period": "2026-11",
+            "headcount": 2,
+            "estimated_salary_minor": 5_000_000,
+            "amount_minor": 1,
+            "currency": "IDR",
+        },
+        key="budget-reservation:MR-MISMATCH",
+    )
+    assert mismatch.status_code == 400
+    assert mismatch.json()["error"]["code"] == "PAYLOAD_INVALID"
 
 
 def test_budget_reservation_is_idempotent_and_conflicts() -> None:

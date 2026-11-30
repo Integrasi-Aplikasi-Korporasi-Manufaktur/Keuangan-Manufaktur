@@ -9,6 +9,7 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("GET", "/v1/dashboard"): ("200", {"200", "422"}),
     ("POST", "/v1/invoices"): ("201", {"201", "400", "409", "422"}),
     ("POST", "/v1/credit-checks"): ("200", {"200", "422"}),
+    ("POST", "/v1/discounts/calculate"): ("200", {"200", "400", "422"}),
     ("POST", "/v1/customer-advances"): ("201", {"201", "400", "409", "422"}),
     ("POST", "/v1/credit-notes"): ("201", {"201", "400", "404", "409", "422"}),
     ("GET", "/v1/reports/aging"): ("200", {"200", "422"}),
@@ -21,6 +22,8 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("POST", "/v1/periods/{period}/reopen"): ("200", {"200", "400", "409", "422"}),
     ("GET", "/v1/reports/profit-loss"): ("200", {"200", "400", "422"}),
     ("GET", "/v1/reports/balance-sheet"): ("200", {"200", "400", "422"}),
+    ("GET", "/v1/journal-entries"): ("200", {"200", "400", "422"}),
+    ("GET", "/v1/journal-entries/{entry_id}"): ("200", {"200", "404", "422"}),
     ("POST", "/v1/budget-reservations"): (
         "201",
         {"201", "400", "404", "409", "422"},

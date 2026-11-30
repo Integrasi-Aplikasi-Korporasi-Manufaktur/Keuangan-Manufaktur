@@ -9,16 +9,20 @@ from shared.db import engine
 from shared.errors import ApiError
 
 
-def remaining(connection, cost_center: str) -> int | None:
+def remaining(connection, cost_center: str, period: str | None = None) -> int | None:
+    join = " ON r.cost_center = b.cost_center"
+    params: dict[str, object] = {"cost_center": cost_center}
+    if period is not None:
+        join += " AND r.period = :period"
+        params["period"] = period
     row = connection.execute(
         text(
             "SELECT b.total_minor - COALESCE(SUM(r.amount_minor)"
             " FILTER (WHERE r.released_at IS NULL), 0) AS remaining"
-            " FROM budgets b LEFT JOIN budget_reservations r"
-            " ON r.cost_center = b.cost_center"
+            f" FROM budgets b LEFT JOIN budget_reservations r{join}"
             " WHERE b.cost_center = :cost_center GROUP BY b.total_minor"
         ),
-        {"cost_center": cost_center},
+        params,
     ).first()
     return None if row is None else int(row.remaining)
 
@@ -42,7 +46,7 @@ def reserve(
     ).first()
     if existing is not None:
         raise ApiError(409, "RESERVATION_EXISTS", f"Reservasi {external_ref} sudah ada")
-    current = remaining(connection, cost_center)
+    current = remaining(connection, cost_center, period)
     if current is None:
         raise ApiError(404, "COST_CENTER_NOT_FOUND", f"Cost center {cost_center} tidak ada")
     try:

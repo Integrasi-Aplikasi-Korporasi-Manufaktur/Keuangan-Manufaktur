@@ -741,10 +741,11 @@ def _approve(
                     f"{payroll.run_id}/payment-callback"
                 ),
                 payload={
-                    "batch_code": payroll.run_id,
-                    "status": "PAID" if reference_status == "PAID" else "UNPAID",
-                    "total_minor": payroll.total_minor,
+                    "payment_status": "PAID" if reference_status == "PAID" else "UNPAID",
+                    "finance_ref": f"FIN-{payroll.run_id}",
+                    "amount_minor": payment.amount_minor,
                     "currency": "IDR",
+                    "note": f"Pembayaran payroll {payroll.run_id}",
                 },
                 key=f"payroll-accrual:{payroll.run_id}:{payroll.period}",
                 request_id=request_id,

@@ -537,6 +537,9 @@ def post_payroll_accrual(
                 "status": "POSTED",
                 "period": payload["period"],
                 "total_minor": total,
+                "paid_minor": 0,
+                "payment_status": "UNPAID",
+                "finance_ref": f"FIN-{payload['payroll_run_id']}",
                 "journal_entry_id": journal_entry_id,
             }
             _audit(
@@ -575,5 +578,7 @@ def get_payroll_accrual(run_id: str) -> dict[str, object]:
         "period": row.period,
         "total_minor": row.total_minor,
         "paid_minor": row.paid_minor,
+        "payment_status": "PAID" if row.paid_minor >= row.total_minor else "UNPAID",
+        "finance_ref": f"FIN-{row.run_id}",
         "journal_entry_id": row.journal_entry_id,
     }
