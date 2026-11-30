@@ -8,12 +8,12 @@ Keputusan diambil setelah membandingkan palet referensi Lector (magenta `#F04686
 
 ## Keputusan
 
-- **Kerangka**: rail putih 240px di kiri berisi mark gear, wordmark "Panata Jaya · Divisi Keuangan", tiga tautan jangkar (Ringkasan, Jurnal, Audit log), dan tombol Keluar. Top bar 56px berisi nama perusahaan dan sesi. Di bawah 960px rail menjadi strip horizontal; tidak ada drawer atau JavaScript navigasi.
+- **Kerangka**: rail putih 240px di kiri berisi mark gear, wordmark "Panata Jaya · Divisi Keuangan", enam tautan jangkar (Ringkasan, Piutang, Utang, Pembayaran, Jurnal, Audit log), dan tombol Keluar. Top bar 56px berisi nama perusahaan dan sesi. Di bawah 960px rail menjadi strip horizontal; tidak ada drawer atau JavaScript navigasi.
 - **Tema**: terang saja. `color-scheme: light`; blok `prefers-color-scheme: dark` dihapus. Tidak ada toggle.
 - **Palet**: kanvas `#F3F6FA`, permukaan `#FFFFFF`, ink `#0F1F2E`, muted `#52657A`, border dekoratif `#DCE5EE`, border kontrol `#7D93AA`, primary `#2563EB`, accent fill `#F97316`, accent mark `#EA580C`, chrome/tabel `#14263B`, success `#157347`, warning `#B45309`, danger `#B42318`. Biru hanya untuk aksi dan tautan; oranye hanya sebagai fill dengan teks navy; navy untuk chrome dan header tabel; hijau/merah hanya status. Tiga keluarga warna, bukan lima.
 - **Tipografi**: IBM Plex Sans 400/500/600, self-host WOFF2 latin, `font-variant-numeric: tabular-nums` untuk uang. Mono sistem hanya untuk `request_id`.
 - **Gambar**: foto lini perakitan otomotif sebagai band identitas, foto throttle body pada panel login, dan mark gear digambar SVG. Dua foto dikirim sebagai WebP; tidak ada JPEG/PNG di bundel foto. Keduanya foto pihak ketiga berlisensi CC; kredit dan tautan sumber ada di footer. Foto tidak boleh diklaim sebagai aset PT Panata Jaya Mandiri.
-- **Hierarki**: pertanyaan layar adalah "apakah buku periode ini seimbang dan berapa labanya". Laba bersih menjadi angka terbesar, status neraca menjadi badge teks (bukan warna saja), tiga angka pendukung dalam satu baris fakta, lalu tabel jurnal sebagai area kerja utama dan audit log sebagai panel sekunder. Tidak ada grafik: empat agregat tidak membentuk seri yang menjawab pertanyaan.
+- **Hierarki**: pertanyaan layar adalah "apakah buku periode ini seimbang, berapa labanya, dan apa yang belum tertagih atau terbayar". Laba bersih menjadi angka terbesar, status neraca menjadi badge teks (bukan warna saja), tiga angka persamaan dalam satu baris fakta, satu baris metrik posisi, lalu panel piutang, utang vendor, pembayaran menunggu, jurnal, dan audit. Tidak ada grafik: agregat tidak membentuk seri yang menjawab pertanyaan.
 - **Komponen**: prinsip shadcn dipakai tanpa memasang Tailwind atau shadcn-vue — token semantik, satu skala radius (6/10/14px), tinggi kontrol 40px (44px pada ≤960px), kelas `.btn`, `.card`, `.badge`, `.table`. Tidak ada dependency frontend baru.
 - **Kontras**: teks minimal 4,5:1; batas kontrol minimal 3:1; fokus 2px `#2563EB` dengan offset 2px. Status tidak boleh dibedakan hanya lewat warna.
 - **Gerak**: transisi 120–160ms pada hover/focus dan kemunculan panel; tanpa loop, pulse, atau animasi yang berjalan sendiri. `prefers-reduced-motion` mematikan transisi.
@@ -36,4 +36,4 @@ Keputusan diambil setelah membandingkan palet referensi Lector (magenta `#F04686
 - `web/DESIGN.md` menjadi sumber token dan aturan visual; `AGENTS.md` merujuk ke sana. Perubahan token harus lewat dokumen itu dan ADR ini.
 - Dua aset biner baru: font OFL (IBM Plex) dan dua foto CC BY. Kredit wajib dipertahankan di footer; menghapusnya melanggar lisensi.
 - Label e2e yang sudah ada (`Secret`, `Masuk`, `Laba bersih`, `Periode`, `Limit audit`, `Terapkan`, `Belum ada data`, `Keluar`) dipertahankan agar test tidak berubah.
-- Tidak ada endpoint, kontrak, atau migrasi database yang berubah; pekerjaan ini murni `web/`.
+- ADR ini hanya mengatur bahasa visual; endpoint, kontrak mitra, dan seed database diatur oleh kontrak API dan revisi Alembic terpisah.

@@ -69,6 +69,8 @@ npm run dev:all    # backend :8000 + frontend :5173
 | `CRM_BASE_URL` | `http://127.0.0.1:9000` | Base URL callback `PaymentStatus` ke CRM, tanpa `/` di akhir |
 | `SCM_BASE_URL` | `http://127.0.0.1:9001` | Base URL callback status vendor bill dan vendor debit note ke SCM |
 | `HRM_BASE_URL` | `http://127.0.0.1:9002` | Base URL callback `PaymentStatus` payroll ke HRM |
+| `HRM_CLIENT_ID` / `HRM_CLIENT_SECRET` | `kel2_keuangan` / `secret-kel2-keuangan` | Kredensial OAuth demo untuk callback ke HRM |
+| `CRM_API_KEY` / `SCM_API_KEY` | kosong | Kunci callback ke CRM/SCM; isi sesuai konfigurasi mitra |
 
 Tanpa `.env`, Compose memakai default yang sama; `npm run dev:backend` membutuhkan `.env` karena membaca `DATABASE_URL` dari sana.
 
@@ -315,6 +317,7 @@ Dashboard di `:8000` menyajikan `web/dist` dari image, bukan sumber Vite. Saat m
 | GET | `/v1/dashboard` | Bearer + scope `dashboard:read` |
 | POST | `/v1/invoices` | Bearer + scope `ar:write` + header `Idempotency-Key` |
 | POST | `/v1/credit-checks` | Bearer + scope `ar:write` |
+| POST | `/v1/discounts/calculate` | Bearer + scope `ar:write` |
 | POST | `/v1/customer-advances` | Bearer + scope `ar:write` + header `Idempotency-Key` |
 | POST | `/v1/credit-notes` | Bearer + scope `ar:write` + header `Idempotency-Key` |
 | POST | `/v1/budget-reservations` | Bearer + scope `payroll:write` + header `Idempotency-Key` |
@@ -336,12 +339,16 @@ Dashboard di `:8000` menyajikan `web/dist` dari image, bukan sumber Vite. Saat m
 | POST | `/v1/periods/{period}/reopen` | Bearer + scope `internal:write` |
 | GET | `/v1/reports/profit-loss` | Bearer + scope `internal:write` |
 | GET | `/v1/reports/balance-sheet` | Bearer + scope `internal:write` |
+| GET | `/v1/journal-entries` | Bearer + scope `internal:write` |
+| GET | `/v1/journal-entries/{entry_id}` | Bearer + scope `internal:write` |
 | GET | `/` dan aset | dashboard Vue |
 
 - Error selalu `{"error": {"code", "message", "request_id"}}`.
 - `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response.
 - Uang disimpan sebagai integer satuan minor dengan `currency` `IDR`.
 - Filter dashboard: `period`, `as_of`, `limit` (1–200).
+- Dashboard merangkum laba bersih, kas, piutang, utang vendor, anggaran, payroll, aging piutang, tagihan vendor, pembayaran menunggu, jurnal, dan audit.
+- Diskon quotation dihitung stateless: kuantitas `>=500` = 10%, `>=100` = 5%, selain itu 0%. CRM yang menerapkan ke `line_total`.
 
 Contoh:
 
@@ -433,7 +440,7 @@ curl -sS -X POST http://127.0.0.1:8000/v1/payments/1/approve \
   -H "Idempotency-Key: payment-approve:1"
 ```
 
-Approval memposting jurnal `Dr Kas / Cr Piutang`, mengubah status invoice menjadi `PARTIALLY_PAID`/`PAID`, dan mengirim callback ke `$CRM_BASE_URL/api/v1/external/invoices/{invoice_no}/payment-callback` dengan header `Idempotency-Key: invoice:{sales_order_id}`. Maker yang sama → `422 SELF_APPROVAL`. Callback gagal disimpan di `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik) di proses API dengan key yang sama.
+Approval memposting jurnal `Dr Kas / Cr Piutang`, mengubah status invoice menjadi `PARTIALLY_PAID`/`PAID`, dan mengirim callback ke `$CRM_BASE_URL/api/v1/external/invoices/{invoice_no}/payment-callback` dengan header `Idempotency-Key: invoice:{sales_order_id}`. Maker yang sama → `422 SELF_APPROVAL`. Callback gagal disimpan di `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik) di proses API dengan key yang sama. Callback ke HRM memakai Bearer OAuth `kel2_keuangan`; callback ke CRM/SCM memakai API key dari environment bila diisi.
 
 Tutup buku setelah tanggal 5 bulan berikutnya; periode tertutup menolak mutasi uang dengan `422 PERIOD_CLOSED`:
 
@@ -463,7 +470,7 @@ Anggaran: `POST /v1/budget-reservations` menahan komitmen gaji per cost center/p
 
 Alur SCM: `POST /v1/purchase-orders` membentuk `MaterialBudgetReservation`; `POST /v1/goods-receipts` mencatat penerimaan; `POST /v1/vendor-bills` melakukan *three-way match* eksak, membentuk utang, melepas reservasi bahan, dan mengirim status ke SCM. `POST /v1/material-consumptions` mengakui utang dan HPP konsinyasi; `POST /v1/production-costs` mencatat biaya per order. `POST /v1/vendor-debit-notes` membuat klaim balik dari CreditNote yang sudah ada dan mengirimkannya ke SCM.
 
-Payroll: `POST /v1/payroll-accruals` memosting `Dr Beban Gaji / Cr Utang Gaji` per cost center dan melepas `BudgetReservation`; `GET /v1/payroll-accruals/{run_id}` mengembalikan status. Pembayaran memakai `POST /v1/payments` dengan `reference_type` `PAYROLL`, lalu approval mengirim `PaymentStatus` ke HRM. `reference_type` `VENDOR_BILL` mengirim status pelunasan ke SCM.
+Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`, `total_minor`, baris `cost_center`/`amount_minor`) maupun payload HRM (`run_id`/`batch_code`, `total_net_minor`, baris karyawan dengan `net_salary_minor`). Baris HRM diagregasi per cost center; jurnal `Dr Beban Gaji / Cr Utang Gaji` memakai total net. `GET /v1/payroll-accruals/{run_id}` mengembalikan `payment_status` dan `finance_ref`. Pembayaran memakai `POST /v1/payments` dengan `reference_type` `PAYROLL`, lalu approval mengirim callback ke HRM. `reference_type` `VENDOR_BILL` mengirim status pelunasan ke SCM.
 
 ### Database dan migrasi
 
@@ -471,6 +478,7 @@ Payroll: `POST /v1/payroll-accruals` memosting `Dr Beban Gaji / Cr Utang Gaji` p
 - `api` menjalankan `alembic upgrade head` sebelum uvicorn start.
 - Database test `<POSTGRES_DB>_test` (default `keuangan_test`) dibuat sekali oleh `deploy/initdb/01-test-db.sh` saat volume pertama diinisialisasi; pytest selalu memakai database ini, bukan database utama.
 - Skema dikelola Alembic di `migrations/versions/`. Jangan menulis DDL manual; revisi yang sudah dipakai tidak diedit, buat revisi baru.
+- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `alembic downgrade 0008` menghapus data seed tersebut.
 - pytest dijalankan lewat Compose (`make test`) dan memakai database `<POSTGRES_DB>_test`; `tests/conftest.py` memaksa `DATABASE_URL` ke `TEST_DATABASE_URL` agar suite tidak menulis ke database utama.
 - `tests/test_openapi_contract.py` mengunci daftar path, method, dan status di OpenAPI. Route baru atau kontrak yang berubah harus memperbarui test itu, `API-CONTRACT.md`, dan route FastAPI pada commit yang sama.
 
