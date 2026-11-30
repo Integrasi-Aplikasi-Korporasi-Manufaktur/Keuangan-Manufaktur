@@ -91,12 +91,35 @@ def test_dashboard_shape_and_numbers() -> None:
     seed_ledger()
     body = client.get("/v1/dashboard", headers=bearer("fin-demo"), params={"period": "2026-01"}).json()
 
-    assert set(body) == {"journal", "audit", "profit_loss", "balance_sheet"}
+    assert set(body) == {
+        "period",
+        "as_of",
+        "summary",
+        "receivables",
+        "payables",
+        "payments",
+        "budgets",
+        "payroll",
+        "journal",
+        "audit",
+        "profit_loss",
+        "balance_sheet",
+    }
     assert body["journal"][0]["lines"][0] == {"account": "Kas", "debit": 200000000, "credit": 0}
     assert body["audit"][0]["request_id"] == "seed-1"
     assert body["profit_loss"]["profit_minor"] == 0
     assert body["balance_sheet"]["total_assets_minor"] == 300000000
     assert body["balance_sheet"]["total_liabilities_equity_minor"] == 300000000
+    assert body["summary"]["cash_minor"] == 200000000
+    assert body["summary"]["receivables_minor"] == 0
+    assert body["summary"]["budget_remaining_minor"] == 500000000
+    assert body["receivables"]["buckets_minor"] == {
+        "0-30": 0,
+        "31-60": 0,
+        "61-90": 0,
+        ">90": 0,
+    }
+    assert body["payments"]["pending"] == []
 
 
 def test_dashboard_survives_engine_restart() -> None:

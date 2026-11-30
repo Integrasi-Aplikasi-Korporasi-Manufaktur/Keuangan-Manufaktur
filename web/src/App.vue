@@ -21,12 +21,67 @@ type BalanceSheet = {
   total_liabilities_equity_minor: number;
   balanced: boolean;
 };
+type Summary = {
+  cash_minor: number;
+  receivables_minor: number;
+  payables_minor: number;
+  pending_payments_count: number;
+  pending_payments_minor: number;
+  budget_remaining_minor: number;
+  period_status: string;
+};
+type ReceivableCustomer = {
+  customer_id: string;
+  buckets_minor: Record<string, number>;
+  overdue_minor: number;
+  outstanding_minor: number;
+};
+type Receivables = {
+  as_of: string;
+  buckets_minor: Record<string, number>;
+  customers: ReceivableCustomer[];
+};
+type Bill = {
+  bill_no: string;
+  po_code: string;
+  bill_date: string;
+  payable_minor: number;
+  paid_minor: number;
+  outstanding_minor: number;
+  status: string;
+};
+type PendingPayment = {
+  payment_id: number;
+  reference_type: string;
+  reference_id: string;
+  paid_on: string;
+  amount_minor: number;
+  maker: string;
+};
+type PayrollAccrual = {
+  run_id: string;
+  period: string;
+  total_minor: number;
+  paid_minor: number;
+  status: string;
+  payment_status: string;
+};
 type Dashboard = {
+  period: string;
+  as_of: string;
+  summary: Summary;
+  receivables: Receivables;
+  payables: { outstanding_minor: number; bills: Bill[] };
+  payments: { pending: PendingPayment[]; pending_count: number; pending_minor: number };
+  budgets: Record<string, number>;
+  payroll: { accruals: PayrollAccrual[]; outstanding_minor: number };
   journal: Entry[];
   audit: AuditEvent[];
   profit_loss: ProfitLoss;
   balance_sheet: BalanceSheet;
 };
+
+const BUCKETS = ["0-30", "31-60", "61-90", ">90"] as const;
 type Problem = { code: string; message: string; request_id: string };
 
 const TOKEN_KEY = "keuangan.token";
@@ -235,6 +290,9 @@ onMounted(() => {
 
       <nav aria-label="Bagian dashboard">
         <a href="#ringkasan">Ringkasan</a>
+        <a href="#piutang">Piutang</a>
+        <a href="#utang">Utang</a>
+        <a href="#pembayaran">Pembayaran</a>
         <a href="#jurnal">Jurnal</a>
         <a href="#audit">Audit log</a>
       </nav>
@@ -328,6 +386,143 @@ onMounted(() => {
                 <dd>Rp {{ format(data.balance_sheet.total_liabilities_equity_minor) }}</dd>
               </div>
             </dl>
+
+            <dl class="metrics">
+              <div>
+                <dt>Kas</dt>
+                <dd>Rp {{ format(data.summary.cash_minor) }}</dd>
+              </div>
+              <div>
+                <dt>Piutang</dt>
+                <dd>Rp {{ format(data.summary.receivables_minor) }}</dd>
+              </div>
+              <div>
+                <dt>Utang vendor</dt>
+                <dd>Rp {{ format(data.summary.payables_minor) }}</dd>
+              </div>
+              <div>
+                <dt>Anggaran tersisa</dt>
+                <dd>Rp {{ format(data.summary.budget_remaining_minor) }}</dd>
+              </div>
+              <div>
+                <dt>Payroll belum dibayar</dt>
+                <dd>Rp {{ format(data.payroll.outstanding_minor) }}</dd>
+              </div>
+              <div>
+                <dt>Status periode</dt>
+                <dd>
+                  <span class="badge" :class="{ neutral: data.summary.period_status !== 'OPEN' }">
+                    {{ data.summary.period_status }}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section id="piutang" class="panel" aria-labelledby="piutang-title">
+            <header class="panel-head">
+              <h2 id="piutang-title">Piutang</h2>
+              <span class="count">{{ data.receivables.customers.length }} pelanggan</span>
+            </header>
+            <div class="aging">
+              <div v-for="bucket in BUCKETS" :key="bucket" class="aging-item">
+                <span>{{ bucket }} hari</span>
+                <b>Rp {{ format(data.receivables.buckets_minor[bucket] ?? 0) }}</b>
+              </div>
+            </div>
+            <p v-if="data.receivables.customers.length === 0" class="panel-empty">
+              Belum ada piutang. Coba periode atau tanggal lain.
+            </p>
+            <div v-else class="table-wrap">
+              <table class="table-secondary">
+                <thead>
+                  <tr>
+                    <th scope="col">Pelanggan</th>
+                    <th scope="col" class="num">0-30</th>
+                    <th scope="col" class="num">31-60</th>
+                    <th scope="col" class="num">61-90</th>
+                    <th scope="col" class="num">&gt;90</th>
+                    <th scope="col" class="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="customer in data.receivables.customers" :key="customer.customer_id">
+                    <td class="nowrap">{{ customer.customer_id }}</td>
+                    <td v-for="bucket in BUCKETS" :key="bucket" class="num">
+                      {{ format(customer.buckets_minor[bucket] ?? 0) }}
+                    </td>
+                    <td class="num strong">{{ format(customer.outstanding_minor) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="utang" class="panel" aria-labelledby="utang-title">
+            <header class="panel-head">
+              <h2 id="utang-title">Utang vendor</h2>
+              <span class="count">{{ data.payables.bills.length }} tagihan</span>
+            </header>
+            <p v-if="data.payables.bills.length === 0" class="panel-empty">
+              Belum ada utang vendor. Coba periode lain.
+            </p>
+            <div v-else class="table-wrap">
+              <table class="table-secondary">
+                <thead>
+                  <tr>
+                    <th scope="col">Tagihan</th>
+                    <th scope="col" class="po-cell">PO</th>
+                    <th scope="col">Tanggal</th>
+                    <th scope="col" class="num">Sisa</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="bill in data.payables.bills" :key="bill.bill_no">
+                    <td class="nowrap">{{ bill.bill_no }}</td>
+                    <td class="nowrap po-cell">{{ bill.po_code }}</td>
+                    <td class="nowrap muted">{{ bill.bill_date }}</td>
+                    <td class="num strong">{{ format(bill.outstanding_minor) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="pembayaran" class="panel" aria-labelledby="pembayaran-title">
+            <header class="panel-head">
+              <h2 id="pembayaran-title">Pembayaran menunggu</h2>
+              <span class="count">{{ data.payments.pending_count }} pembayaran</span>
+            </header>
+            <p v-if="data.payments.pending.length === 0" class="panel-empty">
+              Tidak ada pembayaran menunggu persetujuan.
+            </p>
+            <div v-else class="table-wrap">
+              <table class="table-secondary">
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Referensi</th>
+                    <th scope="col">Tanggal</th>
+                    <th scope="col" class="num">Nominal</th>
+                    <th scope="col">Maker</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="payment in data.payments.pending" :key="payment.payment_id">
+                    <td class="nowrap">#{{ payment.payment_id }}</td>
+                    <td>
+                      <span class="ref">
+                        <span class="nowrap">{{ payment.reference_type }}</span>
+                        <span class="muted">{{ payment.reference_id }}</span>
+                      </span>
+                    </td>
+                    <td class="nowrap muted">{{ payment.paid_on }}</td>
+                    <td class="num strong">{{ format(payment.amount_minor) }}</td>
+                    <td>{{ payment.maker }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </section>
 
           <section id="jurnal" class="panel" aria-labelledby="jurnal-title">

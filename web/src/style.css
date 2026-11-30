@@ -551,6 +551,11 @@ select:focus {
   background: currentColor;
 }
 
+.badge.neutral {
+  background: var(--canvas);
+  color: var(--muted);
+}
+
 .basis {
   margin: 8px 0 0;
   font-size: 12px;
@@ -584,6 +589,57 @@ select:focus {
 .facts dd {
   margin: 6px 0 0;
   font-size: clamp(15px, 1.5vw, 19px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 18px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.metrics dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.metrics dd {
+  margin: 5px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aging {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+
+.aging-item {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 14px 20px;
+  border-left: 1px solid var(--border);
+}
+
+.aging-item:first-child {
+  border-left: 0;
+}
+
+.aging-item span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.aging-item b {
+  font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -671,6 +727,22 @@ tbody tr:last-child td {
 
 .nowrap {
   white-space: nowrap;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.ref {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .muted {
@@ -824,6 +896,10 @@ tbody tr:last-child td {
     border-left: 0;
   }
 
+  .metrics {
+    gap: 14px;
+  }
+
   .credits {
     padding: 16px 20px 24px;
   }
@@ -884,7 +960,24 @@ tbody tr:last-child td {
     font-size: 12px;
   }
 
-  .period-cell {
+  .aging {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .aging-item {
+    padding: 12px 16px;
+  }
+
+  .aging-item:nth-child(3) {
+    border-left: 0;
+  }
+
+  .aging-item:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+
+  .period-cell,
+  .po-cell {
     display: none;
   }
 
