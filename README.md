@@ -311,40 +311,9 @@ Dashboard di `:8000` menyajikan `web/dist` dari image, bukan sumber Vite. Saat m
 
 ### API endpoint
 
-| Method | Path | Auth |
-|---|---|---|
-| GET | `/healthz` | terbuka |
-| POST | `/oauth/token` | terbuka |
-| GET | `/v1/dashboard` | Bearer + scope `dashboard:read` |
-| POST | `/v1/invoices` | Bearer + scope `ar:write` + header `Idempotency-Key` |
-| POST | `/v1/credit-checks` | Bearer + scope `ar:write` |
-| POST | `/v1/discounts/calculate` | Bearer + scope `ar:write` |
-| POST | `/v1/customer-advances` | Bearer + scope `ar:write` + header `Idempotency-Key` |
-| POST | `/v1/credit-notes` | Bearer + scope `ar:write` + header `Idempotency-Key` |
-| POST | `/v1/budget-reservations` | Bearer + scope `payroll:write` + header `Idempotency-Key` |
-| POST | `/v1/material-budget-reservations` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| GET | `/v1/budgets/{cost_center}/remaining` | Bearer + scope `payroll:write` atau `ap:write` |
-| GET | `/v1/reports/budget` | Bearer + scope `payroll:write` atau `ap:write` |
-| POST | `/v1/purchase-orders` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| POST | `/v1/goods-receipts` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| POST | `/v1/vendor-bills` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| POST | `/v1/material-consumptions` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| POST | `/v1/production-costs` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| POST | `/v1/vendor-debit-notes` | Bearer + scope `ap:write` + header `Idempotency-Key` |
-| POST | `/v1/payroll-accruals` | Bearer + scope `payroll:write` + header `Idempotency-Key` |
-| GET | `/v1/payroll-accruals/{run_id}` | Bearer + scope `payroll:write` |
-| POST | `/v1/payments` | Bearer + scope `internal:write` + header `Idempotency-Key` |
-| POST | `/v1/payments/{id}/approve` | Bearer + scope `internal:write` + header `Idempotency-Key` |
-| GET | `/v1/reports/aging` | Bearer + scope `ar:write` |
-| POST | `/v1/periods/{period}/close` | Bearer + scope `internal:write` |
-| POST | `/v1/periods/{period}/reopen` | Bearer + scope `internal:write` |
-| GET | `/v1/reports/profit-loss` | Bearer + scope `internal:write` |
-| GET | `/v1/reports/balance-sheet` | Bearer + scope `internal:write` |
-| GET | `/v1/journal-entries` | Bearer + scope `internal:write` |
-| GET | `/v1/journal-entries/{entry_id}` | Bearer + scope `internal:write` |
-| GET | `/` dan aset | dashboard Vue |
+Semua endpoint bisnis menerima `Authorization: Bearer <token>` atau `X-API-Key`. Token ditukar lewat `POST /oauth/token` dengan client demo; scope per divisi: `ar:write` (CRM), `ap:write` (SCM), `payroll:write` (HRM), `internal:write` (Keuangan), `dashboard:read` (dashboard). Kontrak kanonik lintas divisi ada di `../proposal-divisi/API-CONTRACT.md`.
 
-Semua endpoint bisnis juga menerima `X-API-Key` selain Bearer. Key disimpan sebagai hash di tabel `api_keys` dan dibuat sekali dengan:
+API key masuk disimpan sebagai hash di tabel `api_keys` dan dibuat sekali dengan:
 
 ```bash
 docker compose run --rm -T api python scripts/manage_api_key.py create \
@@ -354,11 +323,89 @@ docker compose run --rm -T api python scripts/manage_api_key.py create \
 
 Plaintext key hanya dicetak sekali. `list` dan `revoke` tersedia di skrip yang sama.
 
-- Error selalu `{"error": {"code", "message", "request_id"}}`.
-- `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response.
-- Uang disimpan sebagai integer satuan minor dengan `currency` `IDR`.
-- Filter dashboard: `period`, `as_of`, `limit` (1–200).
-- Dashboard merangkum laba bersih, kas, piutang, utang vendor, anggaran, payroll, aging piutang, tagihan vendor, pembayaran menunggu, jurnal, dan audit.
+#### Dipanggil CRM
+
+| Method | Path | Scope | Idempotency-Key | Fungsi |
+|---|---|---|---|---|
+| POST | `/v1/credit-checks` | `ar:write` | — (stateless) | Cek exposure terhadap limit kredit |
+| POST | `/v1/discounts/calculate` | `ar:write` | — (stateless) | Hitung diskon quotation per item |
+| POST | `/v1/customer-advances` | `ar:write` | `customer-advance:{sales_order_id}` | Catat DP customer |
+| POST | `/v1/invoices` | `ar:write` | `invoice:{sales_order_id}` | Terbitkan invoice saat SO `SHIPPED` |
+| POST | `/v1/credit-notes` | `ar:write` | `credit-note:{complaint_id}` | Potong piutang dari komplain kualitas |
+| GET | `/v1/reports/aging?as_of=YYYY-MM-DD` | `ar:write` | — | Aging piutang per customer |
+
+#### Dipanggil HRM
+
+| Method | Path | Scope | Idempotency-Key | Fungsi |
+|---|---|---|---|---|
+| POST | `/v1/budget-reservations` | `payroll:write` | `budget-reservation:{manpower_request_id}` | Reservasi komitmen gaji |
+| POST | `/v1/payroll-accruals` | `payroll:write` | `payroll-accrual:{payroll_run_id}:{period}` | Posting beban gaji |
+| GET | `/v1/payroll-accruals/{run_id}` | `payroll:write` | — | Status accrual dan `payment_status` |
+| GET | `/v1/budgets/{cost_center}/remaining?period=YYYY-MM` | `payroll:write` atau `ap:write` | — | Sisa anggaran per cost center |
+| GET | `/v1/reports/budget?period=YYYY-MM` | `payroll:write` atau `ap:write` | — | Laporan anggaran |
+
+#### Dipanggil SCM
+
+| Method | Path | Scope | Idempotency-Key | Fungsi |
+|---|---|---|---|---|
+| POST | `/v1/material-budget-reservations` | `ap:write` | `material-budget:{po_code}` | Reservasi anggaran bahan |
+| POST | `/v1/purchase-orders` | `ap:write` | `purchase-order:{po_code}` | PO sebagai dasar three-way match |
+| POST | `/v1/goods-receipts` | `ap:write` | `goods-receipt:{gr_code}` | Penerimaan barang |
+| POST | `/v1/vendor-bills` | `ap:write` | `vendor-bill:{supplier_invoice_no}` | Tagihan supplier |
+| POST | `/v1/material-consumptions` | `ap:write` | `material-consumption:{consumption_id}` | Utang dan HPP konsinyasi |
+| POST | `/v1/production-costs` | `ap:write` | `production-cost:{order_code}` | Biaya produksi per order |
+| POST | `/v1/vendor-debit-notes` | `ap:write` | `vendor-debit-note:{complaint_id}` | Klaim balik ke supplier |
+| GET | `/v1/budgets/{cost_center}/remaining?period=YYYY-MM` | `ap:write` | — | Sisa anggaran untuk blokir pengiriman |
+| GET | `/v1/reports/budget?period=YYYY-MM` | `ap:write` | — | Laporan anggaran |
+
+#### Internal Keuangan dan operasional
+
+| Method | Path | Scope | Fungsi |
+|---|---|---|---|
+| GET | `/healthz` | terbuka | Health check |
+| POST | `/oauth/token` | terbuka | Tukar client ID/secret demo jadi token |
+| GET | `/v1/dashboard?period=&as_of=&limit=` | `dashboard:read` | Read model dashboard |
+| POST | `/v1/payments` | `internal:write` | Buat pembayaran (maker) |
+| POST | `/v1/payments/{payment_id}/approve` | `internal:write` | Setujui pembayaran (checker) |
+| POST | `/v1/periods/{period}/close` | `internal:write` | Tutup buku |
+| POST | `/v1/periods/{period}/reopen` | `internal:write` | Buka buku dengan `approval_ref` |
+| GET | `/v1/reports/profit-loss?period=YYYY-MM` | `internal:write` | Laba rugi |
+| GET | `/v1/reports/balance-sheet?as_of=YYYY-MM-DD` | `internal:write` | Neraca |
+| GET | `/v1/journal-entries?period=&account=&limit=&offset=` | `internal:write` | Daftar jurnal |
+| GET | `/v1/journal-entries/{entry_id}` | `internal:write` | Detail jurnal |
+| GET | `/` dan aset | — | Dashboard Vue |
+
+`POST /v1/payments` memakai `Idempotency-Key: payment:{reference_type}:{reference_id}`; approval memakai `payment-approve:{payment_id}`. Filter dashboard: `period`, `as_of`, `limit` (1–200).
+
+#### Callback dari Keuangan ke mitra
+
+Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key asli peristiwa dan `X-Request-ID`. Gagal kirim → masuk `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik); transaksi tidak dibatalkan.
+
+| Tujuan | Method dan path | Auth | Idempotency-Key | Payload |
+|---|---|---|---|---|
+| CRM | POST `/api/v1/external/invoices/{invoice_no}/payment-callback` | `X-API-Key: $CRM_API_KEY` | `invoice:{sales_order_id}` | `invoice_no`, `sales_order_id`, `status` (`UNPAID`/`PARTIAL`/`PAID`), `paid_minor`, `outstanding_minor`, `currency` |
+| HRM | POST `/api/v1/external/payroll/{run_id}/payment-callback` | Bearer OAuth client `kel2_keuangan` | `payroll-accrual:{run_id}:{period}` | `payment_status` (`UNPAID`/`PAID`), `finance_ref`, `amount_minor`, `currency`, `note` |
+| SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer $SCM_API_KEY` | `vendor-bill:{supplier_invoice_no}` | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
+| SCM | POST `/api/v1/external/vendor-debit-notes/{debit_note_no}` | `Authorization: Bearer $SCM_API_KEY` | `vendor-debit-note:{complaint_id}` | `lot_no`, `supplier_code`, `amount_minor`, `currency` |
+
+`{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. Keuangan belum memanggil `PATCH /sales-orders/{id}/status`; status pelunasan invoice hanya dikirim lewat payment-callback CRM. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa kredensial tidak dikirim dan tetap `PENDING` dengan `last_error`.
+
+#### Status boundary
+
+| Objek | Status internal Keuangan | Nilai yang dikirim ke mitra |
+|---|---|---|
+| Invoice | `ISSUED` → `PARTIALLY_PAID` → `PAID` | `UNPAID` → `PARTIAL` → `PAID` |
+| Vendor bill | `MATCHED` → `UNPAID` → `PAID` | `UNPAID` → `PAID` |
+| Payroll | `POSTED` → `PAID` | `UNPAID` → `PAID` |
+
+`PARTIALLY_PAID` bukan nilai callback; gunakan `PARTIAL`. `OVERDUE` dihitung saat dibaca dari `due_date`, tidak disimpan.
+
+#### Aturan bersama
+
+- Error selalu `{"error": {"code", "message", "request_id"}}`: `400` payload, `401`/`403` auth, `404` tidak ada, `409` konflik/idempotensi, `422` aturan bisnis.
+- `Idempotency-Key` wajib pada semua mutasi di tabel; key sama + payload sama → response lama, payload beda → `409`.
+- `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response serta callback.
+- Uang selalu integer satuan minor (`amount_minor`) dengan `currency` `IDR`.
 - Diskon quotation dihitung stateless: kuantitas `>=500` = 10%, `>=100` = 5%, selain itu 0%. CRM yang menerapkan ke `line_total`.
 
 Contoh:
