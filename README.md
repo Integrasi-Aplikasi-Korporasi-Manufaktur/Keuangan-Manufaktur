@@ -70,7 +70,8 @@ npm run dev:all    # backend :8000 + frontend :5173
 | `SCM_BASE_URL` | `http://127.0.0.1:9001` | Base URL callback status vendor bill dan vendor debit note ke SCM |
 | `HRM_BASE_URL` | `http://127.0.0.1:9002` | Base URL callback `PaymentStatus` payroll ke HRM |
 | `HRM_CLIENT_ID` / `HRM_CLIENT_SECRET` | `kel2_keuangan` / `secret-kel2-keuangan` | Kredensial OAuth demo untuk callback ke HRM |
-| `CRM_API_KEY` / `SCM_API_KEY` | kosong | Kunci callback ke CRM/SCM; isi sesuai konfigurasi mitra |
+| `CRM_API_KEY` / `SCM_API_KEY` | `secret-crm-demo` / `secret-scm-demo` | Kunci callback ke CRM/SCM; ganti dengan key asli dari mitra |
+| `CALLBACK_ALLOW_UNAUTHENTICATED` | `1` | `1` hanya untuk demo; produksi `0` agar callback tanpa key gagal dan masuk retry |
 
 Tanpa `.env`, Compose memakai default yang sama; `npm run dev:backend` membutuhkan `.env` karena membaca `DATABASE_URL` dari sana.
 
@@ -376,7 +377,7 @@ curl -sS -X POST http://127.0.0.1:8000/v1/invoices \
   }'
 ```
 
-Response `201`: `invoice_no`, `status` `ISSUED`, `due_date`, `subtotal_minor`, `tax_minor` (11%), `total_minor`, `journal_entry_id`, dan `items`. Jurnal otomatis: `Dr Piutang / Cr Pendapatan / Cr PPN Keluar`. Header `Idempotency-Key` hilang → `400 IDEMPOTENCY_KEY_REQUIRED`; key sama payload beda → `409 IDEMPOTENCY_CONFLICT`; sales order sudah punya invoice → `409 INVOICE_EXISTS`.
+Response `201`: `invoice_no`, `status` (`ISSUED`/`PARTIALLY_PAID`/`PAID`), `due_date`, `subtotal_minor`, `tax_minor` (11%), `total_minor`, `advance_applied_minor`, `receivable_minor`, `journal_entry_id`, dan `items`. Jika ada `CustomerAdvance` untuk sales order yang sama, DP dipotong otomatis dari total bruto dan jurnal menjadi `Dr Piutang (neto) / Dr CustomerAdvance / Cr Pendapatan / Cr PPN Keluar`; callback CRM `PARTIAL`/`PAID` ikut diantrekan. Header `Idempotency-Key` hilang → `400 IDEMPOTENCY_KEY_REQUIRED`; key sama payload beda → `409 IDEMPOTENCY_CONFLICT`; sales order sudah punya invoice → `409 INVOICE_EXISTS`.
 
 Cek kredit memakai piutang belum lunas dan `CustomerAdvance` yang belum terpakai:
 
@@ -401,7 +402,7 @@ curl -sS -X POST http://127.0.0.1:8000/v1/customer-advances \
   -d '{"sales_order_id":"SO-1002","customer_id":"CUST-01","received_on":"2026-11-29","amount_minor":5000000}'
 ```
 
-Respons `201`: `advance_id`, `status` `OPEN`, `remaining_minor`, `journal_entry_id`. Sales order yang sama dengan key baru → `409 ADVANCE_EXISTS`.
+Respons `201`: `advance_id`, `status` (`OPEN`/`APPLIED`), `remaining_minor`, `journal_entry_id`; jika invoice untuk sales order itu sudah ada dan belum lunas, respons juga memuat `advance_applied_minor`, `applied_invoice_no`, dan `application_journal_entry_id`. Sales order yang sama dengan key baru → `409 ADVANCE_EXISTS`.
 
 Credit note memotong piutang karena komplain kualitas. Key kanonik `credit-note:{complaint_id}`:
 
@@ -440,7 +441,7 @@ curl -sS -X POST http://127.0.0.1:8000/v1/payments/1/approve \
   -H "Idempotency-Key: payment-approve:1"
 ```
 
-Approval memposting jurnal `Dr Kas / Cr Piutang`, mengubah status invoice menjadi `PARTIALLY_PAID`/`PAID`, dan mengirim callback ke `$CRM_BASE_URL/api/v1/external/invoices/{invoice_no}/payment-callback` dengan header `Idempotency-Key: invoice:{sales_order_id}`. Maker yang sama → `422 SELF_APPROVAL`. Callback gagal disimpan di `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik) di proses API dengan key yang sama. Callback ke HRM memakai Bearer OAuth `kel2_keuangan`; callback ke CRM/SCM memakai API key dari environment bila diisi.
+Approval memposting jurnal `Dr Kas / Cr Piutang`, mengubah status invoice menjadi `PARTIALLY_PAID`/`PAID`, dan mengirim callback ke `$CRM_BASE_URL/api/v1/external/invoices/{invoice_no}/payment-callback` dengan header `Idempotency-Key: invoice:{sales_order_id}`. Maker yang sama → `422 SELF_APPROVAL`. Callback gagal disimpan di `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik) di proses API dengan key yang sama. Callback ke HRM memakai Bearer OAuth `kel2_keuangan`; callback ke CRM memakai `X-API-Key`, callback ke SCM memakai Bearer dari environment. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa key tidak dikirim; status tetap `PENDING` dengan `last_error` sampai key diisi.
 
 Tutup buku setelah tanggal 5 bulan berikutnya; periode tertutup menolak mutasi uang dengan `422 PERIOD_CLOSED`:
 
@@ -466,7 +467,7 @@ curl -sS "http://127.0.0.1:8000/v1/reports/balance-sheet?as_of=2026-12-31" -H "A
 
 `profit-loss` mengembalikan `revenue_minor`, `retur_minor`, `hpp_minor`, `salary_expense_minor`, `repair_expense_minor`, `profit_minor`. `balance-sheet` mengembalikan `assets`, `liabilities`, `equity_minor`, `total_assets_minor`, `total_liabilities_equity_minor`, `balanced`.
 
-Anggaran: `POST /v1/budget-reservations` menahan komitmen gaji per cost center/periode; `POST /v1/material-budget-reservations` menahan anggaran bahan. Keduanya idempoten dan menolak kekurangan dengan `422 BUDGET_INSUFFICIENT` tanpa reservasi sebagian. `GET /v1/budgets/{cost_center}/remaining` dan `GET /v1/reports/budget` menghitung sisa dari reservasi yang belum dilepas.
+Anggaran disimpan per `(cost_center, period)`. `POST /v1/budget-reservations` menahan komitmen gaji; `POST /v1/material-budget-reservations` menahan anggaran bahan. Keduanya idempoten dan menolak kekurangan dengan `422 BUDGET_INSUFFICIENT` tanpa reservasi sebagian. `GET /v1/budgets/{cost_center}/remaining?period=YYYY-MM` memakai anggaran periode itu; tanpa `period` menjumlahkan semua periode. Periode tanpa anggaran → `404 BUDGET_NOT_FOUND`. `GET /v1/reports/budget?period=YYYY-MM` memfilter laporan; tanpa `period` mengagregasi semua periode.
 
 Alur SCM: `POST /v1/purchase-orders` membentuk `MaterialBudgetReservation`; `POST /v1/goods-receipts` mencatat penerimaan; `POST /v1/vendor-bills` melakukan *three-way match* eksak, membentuk utang, melepas reservasi bahan, dan mengirim status ke SCM. `POST /v1/material-consumptions` mengakui utang dan HPP konsinyasi; `POST /v1/production-costs` mencatat biaya per order. `POST /v1/vendor-debit-notes` membuat klaim balik dari CreditNote yang sudah ada dan mengirimkannya ke SCM.
 
@@ -478,7 +479,7 @@ Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`,
 - `api` menjalankan `alembic upgrade head` sebelum uvicorn start.
 - Database test `<POSTGRES_DB>_test` (default `keuangan_test`) dibuat sekali oleh `deploy/initdb/01-test-db.sh` saat volume pertama diinisialisasi; pytest selalu memakai database ini, bukan database utama.
 - Skema dikelola Alembic di `migrations/versions/`. Jangan menulis DDL manual; revisi yang sudah dipakai tidak diedit, buat revisi baru.
-- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `alembic downgrade 0008` menghapus data seed tersebut.
+- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `0010_budget_periods` menambahkan periode anggaran; `0011_invoice_advances` menambahkan `advance_applied_minor` dan memakai DP demo pada invoice. `alembic downgrade 0008` menghapus data seed tersebut.
 - pytest dijalankan lewat Compose (`make test`) dan memakai database `<POSTGRES_DB>_test`; `tests/conftest.py` memaksa `DATABASE_URL` ke `TEST_DATABASE_URL` agar suite tidak menulis ke database utama.
 - `tests/test_openapi_contract.py` mengunci daftar path, method, dan status di OpenAPI. Route baru atau kontrak yang berubah harus memperbarui test itu, `API-CONTRACT.md`, dan route FastAPI pada commit yang sama.
 
