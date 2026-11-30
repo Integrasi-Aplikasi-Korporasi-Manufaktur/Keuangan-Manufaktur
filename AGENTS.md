@@ -86,6 +86,29 @@ Aplikasi berjalan sebagai satu runtime: PostgreSQL 18 + FastAPI (SQLAlchemy 2.0,
 Repo memuat aplikasi FastAPI dengan router per fitur: `features/order_to_cash` (invoice, kredit, DP, credit note, payment), `features/budget`, `features/ledger` (period close, laporan), `features/vendor_payroll` (PO/GR, vendor bill, konsumsi, produksi, debit note, payroll), dan `features/dashboard` (read model PostgreSQL). `app/main.py` merakit router, `/healthz`, `/oauth/token`, dan SPA; `shared/` berisi auth, database, error, idempotency, jurnal, dan guard periode. Dashboard Vue dibangun ke `web/dist/` dan disajikan API pada origin yang sama. `examples/api_demo.py` adalah demo HTTP terhadap API berjalan. Bahasa visual dashboard dikunci di `web/DESIGN.md` dan [ADR 0008](docs/adr/0008-bahasa-visual-dashboard.md): rail putih, palet vivid korporat, IBM Plex Sans self-host, tema terang saja, tanpa Tailwind/shadcn-vue.
 Migrasi database hanya lewat revisi Alembic di `migrations/versions/`, dijalankan dengan `uv run alembic upgrade head` atau `make migrate`. File revisi yang sudah dipakai tidak diedit; perubahan lanjut dibuat sebagai revisi baru (`uv run alembic revision -m "..."`). DDL manual di luar Alembic dilarang, dan modul fitur tidak boleh membuat atau mengubah tabel saat runtime. Skema dan data seed berada di revisi terpisah. Rollback memakai revisi `.down` Alembic atau migrasi maju baru; tidak ada runner SQLite atau tabel `schema_migrations` manual.
 
+### Repositori mitra dan kontrak aktual
+
+Organisasi GitHub: `Integrasi-Aplikasi-Korporasi-Manufaktur` (publik). Per 2026-11-30 repo yang ada:
+
+|Repo|Branch|Isi|Catatan|
+|---|---|---|---|
+|`Keuangan-Manufaktur`|`main`|repo ini|FastAPI + PostgreSQL + Vue|
+|`CRM-Manufaktur`|`main`|CRM|FastAPI + SQLite; README v1.3, kode acuan Keuangan `8e4e682`|
+|`HRM-Manufaktur`|`main`|HRM|FastAPI + SQLite; live Railway; `docs/KONTRAK_API_HRM.md`|
+|`proposal-divisi`|`main`|kontrak empat divisi|`API-CONTRACT.md` dan matriks endpoint|
+|SCM|belum ada|SCM|hanya proposal; jangan menganggap kode SCM sudah ada|
+
+Kontrak mitra yang sudah dibaca dari kode, bukan hanya proposal:
+
+- CRM `app/services/finance_client.py` memanggil `POST /v1/discounts/calculate` bila `FINANCE_DISCOUNT_PATH` diisi. Body: `customer_id`, `customer_type`, `items[{product_id, quantity, unit_price_minor}]`. Balasan: `items[{product_id, discount_percent}]`, persen bulat 0-100. Endpoint ini belum ada di Keuangan.
+- CRM menghitung DP 30% dari total sebelum PPN untuk pelanggan baru atau pesanan di atas Rp50.000.000, lalu memanggil `POST /v1/customer-advances`. Invoice Keuangan saat ini belum memotong `CustomerAdvance` dari piutang.
+- Callback CRM `POST /api/v1/external/invoices/{invoice_no}/payment-callback` membawa `sales_order_id`, `status`, `paid_minor`, `outstanding_minor`. CRM hanya menerima callback tanpa token bila `ALLOW_UNAUTH_FINANCE_CALLBACK=true`; Keuangan saat ini tidak mengirim token.
+- HRM `POST /v1/budget-reservations` mengirim field tambahan (`request_code`, `department_code`, `amount_minor`, `requester_system`, `position_title`, `reason`). Model Keuangan memakai `extra="forbid"`, jadi payload HRM ditolak.
+- HRM `POST /v1/payroll-accruals` mengirim `run_id`, `batch_code`, `total_gross_minor`, `total_deductions_minor`, `total_net_minor`, dan baris per karyawan. Keuangan saat ini hanya menerima `payroll_run_id`, `total_minor`, dan baris `cost_center`/`amount_minor`.
+- HRM memanggil `GET /v1/budgets/{cost_center}/remaining?period=YYYY-MM`; Keuangan mengabaikan `period`. HRM juga membaca `payment_status` dari `GET /v1/payroll-accruals/{run_id}`; field itu belum ada.
+- Callback Keuangan ke HRM membutuhkan Bearer token dari client HRM `kel2_keuangan`. Keuangan saat ini mengirim callback tanpa `Authorization`; payload callback juga memakai `batch_code`/`status`/`total_minor`, bukan `payment_status`/`finance_ref`/`amount_minor` yang dibaca HRM.
+- SCM belum punya repo. Path dan payload SCM di `API-CONTRACT.md` masih proposal, bukan kode yang bisa diverifikasi.
+
 ### Struktur proyek
 
 Struktur mengikuti pola feature-based dari [artikel ini](https://dev.to/hxnain619/why-i-switched-to-a-feature-based-folder-structure-and-why-you-should-too-3lpo), disesuaikan dengan Python:
