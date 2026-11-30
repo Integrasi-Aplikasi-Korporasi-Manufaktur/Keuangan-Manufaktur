@@ -33,7 +33,7 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
         {"201", "400", "404", "409", "422"},
     ),
     ("GET", "/v1/budgets/{cost_center}/remaining"): ("200", {"200", "404", "422"}),
-    ("GET", "/v1/reports/budget"): ("200", {"200"}),
+    ("GET", "/v1/reports/budget"): ("200", {"200", "422"}),
     ("POST", "/v1/purchase-orders"): ("201", {"201", "400", "409", "422"}),
     ("POST", "/v1/goods-receipts"): ("201", {"201", "400", "404", "409", "422"}),
     ("POST", "/v1/vendor-bills"): ("201", {"201", "400", "404", "409", "422"}),

@@ -9,22 +9,47 @@ from shared.db import engine
 from shared.errors import ApiError
 
 
+def cost_center_exists(connection, cost_center: str) -> bool:
+    return (
+        connection.execute(
+            text("SELECT 1 FROM budgets WHERE cost_center = :cost_center LIMIT 1"),
+            {"cost_center": cost_center},
+        ).first()
+        is not None
+    )
+
+
 def remaining(connection, cost_center: str, period: str | None = None) -> int | None:
-    join = " ON r.cost_center = b.cost_center"
     params: dict[str, object] = {"cost_center": cost_center}
+    budget_filter = ""
+    reservation_filter = ""
     if period is not None:
-        join += " AND r.period = :period"
+        budget_filter = " AND period = :period"
+        reservation_filter = " AND period = :period"
         params["period"] = period
     row = connection.execute(
         text(
-            "SELECT b.total_minor - COALESCE(SUM(r.amount_minor)"
-            " FILTER (WHERE r.released_at IS NULL), 0) AS remaining"
-            f" FROM budgets b LEFT JOIN budget_reservations r{join}"
-            " WHERE b.cost_center = :cost_center GROUP BY b.total_minor"
+            "SELECT (SELECT COALESCE(SUM(total_minor), 0) FROM budgets"
+            f" WHERE cost_center = :cost_center{budget_filter})"
+            " - (SELECT COALESCE(SUM(amount_minor), 0) FROM budget_reservations"
+            " WHERE cost_center = :cost_center AND released_at IS NULL"
+            f"{reservation_filter}) AS remaining"
         ),
         params,
-    ).first()
-    return None if row is None else int(row.remaining)
+    ).one()
+    if not cost_center_exists(connection, cost_center):
+        return None
+    if period is not None and row.remaining == 0:
+        budget_exists = connection.execute(
+            text(
+                "SELECT 1 FROM budgets WHERE cost_center = :cost_center"
+                " AND period = :period"
+            ),
+            {"cost_center": cost_center, "period": period},
+        ).first()
+        if budget_exists is None:
+            return None
+    return int(row.remaining)
 
 
 def reserve(
@@ -48,6 +73,12 @@ def reserve(
         raise ApiError(409, "RESERVATION_EXISTS", f"Reservasi {external_ref} sudah ada")
     current = remaining(connection, cost_center, period)
     if current is None:
+        if cost_center_exists(connection, cost_center):
+            raise ApiError(
+                404,
+                "BUDGET_NOT_FOUND",
+                f"Budget {cost_center} periode {period} tidak ada",
+            )
         raise ApiError(404, "COST_CENTER_NOT_FOUND", f"Cost center {cost_center} tidak ada")
     try:
         status, new_remaining = reserve_budget(current, amount_minor, auto_approval_minor)
@@ -101,15 +132,25 @@ def release(
     return connection.execute(text(query), params).rowcount or 0
 
 
-def report() -> dict[str, int]:
+def report(period: str | None = None) -> dict[str, int]:
+    params: dict[str, object] = {}
+    budget_filter = ""
+    reservation_filter = ""
+    if period is not None:
+        budget_filter = " WHERE b.period = :period"
+        reservation_filter = " AND r.period = :period"
+        params["period"] = period
     with engine.connect() as connection:
         rows = connection.execute(
             text(
-                "SELECT b.cost_center, b.total_minor - COALESCE(SUM(r.amount_minor)"
-                " FILTER (WHERE r.released_at IS NULL), 0) AS remaining"
-                " FROM budgets b LEFT JOIN budget_reservations r"
-                " ON r.cost_center = b.cost_center GROUP BY b.cost_center, b.total_minor"
-                " ORDER BY b.cost_center"
-            )
+                "SELECT b.cost_center, SUM(b.total_minor) - COALESCE(("
+                " SELECT SUM(r.amount_minor) FROM budget_reservations r"
+                " WHERE r.cost_center = b.cost_center AND r.released_at IS NULL"
+                f"{reservation_filter}"
+                "), 0) AS remaining"
+                f" FROM budgets b{budget_filter}"
+                " GROUP BY b.cost_center ORDER BY b.cost_center"
+            ),
+            params,
         ).all()
     return {row.cost_center: int(row.remaining) for row in rows}

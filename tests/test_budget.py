@@ -82,8 +82,20 @@ def test_hrm_payload_and_period_remaining() -> None:
     assert response.status_code == 201, response.text
     assert response.json()["amount_minor"] == 10_000_000
     assert remaining(period="2026-11").json()["remaining_minor"] == 290_000_000
-    assert remaining(period="2026-12").json()["remaining_minor"] == 300_000_000
     assert remaining(period="2026-11").json()["period"] == "2026-11"
+    missing_period = remaining(period="2026-12")
+    assert missing_period.status_code == 404
+    assert missing_period.json()["error"]["code"] == "BUDGET_NOT_FOUND"
+    assert client.get(
+        "/v1/reports/budget",
+        params={"period": "2026-11"},
+        headers=bearer("hrm-kel12"),
+    ).json()["budgets"] == {"PRD-01": 200_000_000, "WH-01": 290_000_000}
+    assert client.get(
+        "/v1/reports/budget",
+        params={"period": "2026-12"},
+        headers=bearer("hrm-kel12"),
+    ).json()["budgets"] == {}
 
     mismatch = reserve(
         body={
@@ -155,11 +167,17 @@ def test_material_reservation_and_report() -> None:
         headers={**bearer("scm-kel8"), "Idempotency-Key": "material-budget:PO-1"},
     )
     report = client.get("/v1/reports/budget", headers=bearer("hrm-kel12"))
+    period_report = client.get(
+        "/v1/reports/budget",
+        params={"period": "2026-11"},
+        headers=bearer("hrm-kel12"),
+    )
 
     assert response.status_code == 201, response.text
     assert response.json()["remaining_minor"] == 0
     assert report.status_code == 200
     assert report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
+    assert period_report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
 
 
 def test_unknown_cost_center_and_scope() -> None:

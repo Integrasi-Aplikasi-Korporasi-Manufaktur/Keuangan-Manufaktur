@@ -58,6 +58,18 @@ def _currency(value: str) -> None:
         raise ApiError(400, "PAYLOAD_INVALID", "currency harus IDR")
 
 
+def _period(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m")
+    except ValueError:
+        raise ApiError(400, "PERIOD_INVALID", f"Periode {value} harus format YYYY-MM") from None
+    if len(value) != 7 or value[4] != "-":
+        raise ApiError(400, "PERIOD_INVALID", f"Periode {value} harus format YYYY-MM")
+    return value
+
+
 def _post(request: Request, key: str | None, payload: dict, hash_payload: dict, actor: str):
     key = idempotency.require_key(key)
     payload_hash = json.dumps(hash_payload, sort_keys=True, separators=(",", ":"))
@@ -150,22 +162,26 @@ def create_material_budget_reservation(
     )
 
 
-@router.get("/v1/budgets/{cost_center}/remaining", responses={404: {"description": "Cost center tidak ada"}})
+@router.get(
+    "/v1/budgets/{cost_center}/remaining",
+    responses={404: {"description": "Cost center atau budget periode tidak ada"}},
+)
 def budget_remaining(
     cost_center: str,
     period: str | None = Query(default=None),
     client: Client = Depends(require_any_scope("payroll:write", "ap:write")),
 ) -> dict[str, object]:
-    if period is not None:
-        try:
-            datetime.strptime(period, "%Y-%m")
-        except ValueError:
-            raise ApiError(400, "PERIOD_INVALID", f"Periode {period} harus format YYYY-MM") from None
-        if len(period) != 7 or period[4] != "-":
-            raise ApiError(400, "PERIOD_INVALID", f"Periode {period} harus format YYYY-MM")
+    period = _period(period)
     with engine.connect() as connection:
         value = repository.remaining(connection, cost_center, period)
+        exists = repository.cost_center_exists(connection, cost_center)
     if value is None:
+        if exists:
+            raise ApiError(
+                404,
+                "BUDGET_NOT_FOUND",
+                f"Budget {cost_center} periode {period} tidak ada",
+            )
         raise ApiError(404, "COST_CENTER_NOT_FOUND", f"Cost center {cost_center} tidak ada")
     response = {"cost_center": cost_center, "remaining_minor": value}
     if period is not None:
@@ -175,6 +191,7 @@ def budget_remaining(
 
 @router.get("/v1/reports/budget")
 def budget_report(
+    period: str | None = Query(default=None),
     client: Client = Depends(require_any_scope("payroll:write", "ap:write")),
 ) -> dict[str, object]:
-    return {"budgets": repository.report()}
+    return {"budgets": repository.report(_period(period))}
