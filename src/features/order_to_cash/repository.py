@@ -638,6 +638,21 @@ def _insert_payment(
                 raise ApiError(404, "PAYROLL_NOT_FOUND", f"Payroll {reference_id} tidak ada")
             outstanding = row.total_minor - row.paid_minor
             payroll_id = row.id
+        elif reference_type in ("PAYROLL_PPH21", "PAYROLL_BPJS"):
+            row = connection.execute(
+                text(
+                    "SELECT id, pph21_minor, paid_pph21_minor, bpjs_minor,"
+                    " paid_bpjs_minor FROM payroll_accruals WHERE run_id = :id FOR UPDATE"
+                ),
+                {"id": reference_id},
+            ).first()
+            if row is None:
+                raise ApiError(404, "PAYROLL_NOT_FOUND", f"Payroll {reference_id} tidak ada")
+            if reference_type == "PAYROLL_PPH21":
+                outstanding = row.pph21_minor - row.paid_pph21_minor
+            else:
+                outstanding = row.bpjs_minor - row.paid_bpjs_minor
+            payroll_id = row.id
         else:
             raise ApiError(
                 422,
@@ -869,6 +884,65 @@ def _approve(
                 request_id=request_id,
                 payment_id=payment_id,
             )
+        elif payment.reference_type in ("PAYROLL_PPH21", "PAYROLL_BPJS"):
+            payroll = connection.execute(
+                text(
+                    "SELECT id, run_id, pph21_minor, paid_pph21_minor, bpjs_minor,"
+                    " paid_bpjs_minor FROM payroll_accruals WHERE id = :id FOR UPDATE"
+                ),
+                {"id": payment.payroll_id},
+            ).one()
+            if payment.reference_type == "PAYROLL_PPH21":
+                liability = payroll.pph21_minor
+                paid = payroll.paid_pph21_minor
+                account = "Utang PPh 21"
+                column = "paid_pph21_minor"
+            else:
+                liability = payroll.bpjs_minor
+                paid = payroll.paid_bpjs_minor
+                account = "Utang BPJS"
+                column = "paid_bpjs_minor"
+            outstanding = liability - paid
+            if payment.amount_minor > outstanding:
+                raise ApiError(
+                    422,
+                    "PAYMENT_EXCEEDS_RECEIVABLE",
+                    f"Pembayaran {payment.amount_minor} melebihi sisa {outstanding}",
+                )
+            new_paid = paid + payment.amount_minor
+            reference_status = "PAID" if new_paid >= liability else "PARTIAL"
+            journal_entry_id = connection.execute(
+                text(
+                    "INSERT INTO journal_entries (period, posted_on, memo)"
+                    " VALUES (:period, :posted_on, :memo) RETURNING id"
+                ),
+                {
+                    "period": payment.paid_on.isoformat()[:7],
+                    "posted_on": payment.paid_on,
+                    "memo": f"Payment {payment_id} untuk {payment.reference_type}"
+                    f" {payroll.run_id}",
+                },
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                    " VALUES (:entry_id, :account, :amount, 0),"
+                    " (:entry_id, 'Kas', 0, :amount)"
+                ),
+                {
+                    "entry_id": journal_entry_id,
+                    "account": account,
+                    "amount": payment.amount_minor,
+                },
+            )
+            connection.execute(
+                text(
+                    f"UPDATE payroll_accruals SET {column} = {column} + :amount"
+                    " WHERE id = :id"
+                ),
+                {"amount": payment.amount_minor, "id": payroll.id},
+            )
+            extra["remittance_status"] = reference_status
         elif payment.reference_type == "PAYROLL":
             payroll = connection.execute(
                 text(

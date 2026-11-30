@@ -284,7 +284,8 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
     }
     if len(totals) != 1:
         raise ApiError(400, "PAYROLL_TOTAL_INVALID", "total_minor/total_net_minor harus sama dan terisi")
-    aggregated: dict[str, int] = {}
+
+    aggregated: dict[str, dict[str, int]] = {}
     for line in body.lines:
         amounts = {
             value
@@ -293,14 +294,71 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
         }
         if len(amounts) != 1:
             raise ApiError(400, "PAYROLL_LINE_INVALID", "setiap baris butuh amount_minor atau net_salary_minor")
-        aggregated[line.cost_center] = aggregated.get(line.cost_center, 0) + amounts.pop()
+        net = amounts.pop()
+        tax = line.tax_pph21_minor or 0
+        bpjs = line.bpjs_deduction_minor or 0
+        other = line.absent_deduction_minor or 0
+        if other:
+            raise ApiError(
+                400,
+                "PAYROLL_DEDUCTION_UNSUPPORTED",
+                "absent_deduction_minor belum punya akun jurnal",
+            )
+        gross = line.gross_salary_minor
+        if gross is None:
+            gross = net + tax + bpjs
+        if gross != net + tax + bpjs:
+            raise ApiError(
+                400,
+                "PAYROLL_COMPONENT_MISMATCH",
+                "gross_salary_minor harus sama dengan net + PPh 21 + BPJS",
+            )
+        item = aggregated.setdefault(
+            line.cost_center,
+            {"amount_minor": 0, "gross_minor": 0, "pph21_minor": 0, "bpjs_minor": 0},
+        )
+        item["amount_minor"] += net
+        item["gross_minor"] += gross
+        item["pph21_minor"] += tax
+        item["bpjs_minor"] += bpjs
+
+    total = totals.pop()
+    net_total = sum(item["amount_minor"] for item in aggregated.values())
+    gross_total = sum(item["gross_minor"] for item in aggregated.values())
+    pph21_total = sum(item["pph21_minor"] for item in aggregated.values())
+    bpjs_total = sum(item["bpjs_minor"] for item in aggregated.values())
+    if total != net_total:
+        raise ApiError(
+            422,
+            "PAYROLL_TOTAL_MISMATCH",
+            f"Jumlah baris {net_total} != total {total}",
+        )
+    if body.total_gross_minor is not None and body.total_gross_minor != gross_total:
+        raise ApiError(
+            400,
+            "PAYROLL_GROSS_MISMATCH",
+            f"Total gross {gross_total} != {body.total_gross_minor}",
+        )
+    if (
+        body.total_deductions_minor is not None
+        and body.total_deductions_minor != pph21_total + bpjs_total
+    ):
+        raise ApiError(
+            400,
+            "PAYROLL_DEDUCTION_MISMATCH",
+            f"Total potongan {pph21_total + bpjs_total} != {body.total_deductions_minor}",
+        )
+
     payload = {
         "payroll_run_id": run_ids.pop(),
         "period": body.period,
-        "total_minor": totals.pop(),
+        "total_minor": net_total,
+        "gross_minor": gross_total,
+        "pph21_minor": pph21_total,
+        "bpjs_minor": bpjs_total,
         "lines": [
-            {"cost_center": cost_center, "amount_minor": amount}
-            for cost_center, amount in aggregated.items()
+            {"cost_center": cost_center, **item}
+            for cost_center, item in aggregated.items()
         ],
         "currency": body.currency,
     }

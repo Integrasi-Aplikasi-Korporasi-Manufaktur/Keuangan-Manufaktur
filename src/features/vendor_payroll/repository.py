@@ -487,40 +487,68 @@ def post_payroll_accrual(
                     " VALUES (:entry_id, 'Beban Gaji', :amount, 0)"
                 ),
                 [
-                    {"entry_id": journal_entry_id, "amount": line["amount_minor"]}
+                    {"entry_id": journal_entry_id, "amount": line["gross_minor"]}
                     for line in payload["lines"]
                 ],
             )
+            credits = [
+                {"entry_id": journal_entry_id, "account": "Utang Gaji", "amount": total}
+            ]
+            if payload["pph21_minor"]:
+                credits.append(
+                    {
+                        "entry_id": journal_entry_id,
+                        "account": "Utang PPh 21",
+                        "amount": payload["pph21_minor"],
+                    }
+                )
+            if payload["bpjs_minor"]:
+                credits.append(
+                    {
+                        "entry_id": journal_entry_id,
+                        "account": "Utang BPJS",
+                        "amount": payload["bpjs_minor"],
+                    }
+                )
             connection.execute(
                 text(
                     "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
-                    " VALUES (:entry_id, 'Utang Gaji', 0, :total)"
+                    " VALUES (:entry_id, :account, 0, :amount)"
                 ),
-                {"entry_id": journal_entry_id, "total": total},
+                credits,
             )
             payroll_id = connection.execute(
                 text(
                     "INSERT INTO payroll_accruals (run_id, period, total_minor,"
-                    " journal_entry_id) VALUES (:run_id, :period, :total,"
+                    " gross_minor, pph21_minor, bpjs_minor, journal_entry_id)"
+                    " VALUES (:run_id, :period, :total, :gross, :pph21, :bpjs,"
                     " :journal_entry_id) RETURNING id"
                 ),
                 {
                     "run_id": payload["payroll_run_id"],
                     "period": payload["period"],
                     "total": total,
+                    "gross": payload["gross_minor"],
+                    "pph21": payload["pph21_minor"],
+                    "bpjs": payload["bpjs_minor"],
                     "journal_entry_id": journal_entry_id,
                 },
             ).scalar_one()
             connection.execute(
                 text(
-                    "INSERT INTO payroll_accrual_lines (payroll_id, cost_center, amount_minor)"
-                    " VALUES (:payroll_id, :cost_center, :amount_minor)"
+                    "INSERT INTO payroll_accrual_lines (payroll_id, cost_center, amount_minor,"
+                    " gross_minor, pph21_minor, bpjs_minor)"
+                    " VALUES (:payroll_id, :cost_center, :amount_minor, :gross_minor,"
+                    " :pph21_minor, :bpjs_minor)"
                 ),
                 [
                     {
                         "payroll_id": payroll_id,
                         "cost_center": line["cost_center"],
                         "amount_minor": line["amount_minor"],
+                        "gross_minor": line["gross_minor"],
+                        "pph21_minor": line["pph21_minor"],
+                        "bpjs_minor": line["bpjs_minor"],
                     }
                     for line in payload["lines"]
                 ],
@@ -537,6 +565,9 @@ def post_payroll_accrual(
                 "status": "POSTED",
                 "period": payload["period"],
                 "total_minor": total,
+                "gross_minor": payload["gross_minor"],
+                "pph21_minor": payload["pph21_minor"],
+                "bpjs_minor": payload["bpjs_minor"],
                 "paid_minor": 0,
                 "payment_status": "UNPAID",
                 "finance_ref": f"FIN-{payload['payroll_run_id']}",
@@ -565,7 +596,8 @@ def get_payroll_accrual(run_id: str) -> dict[str, object]:
     with engine.connect() as connection:
         row = connection.execute(
             text(
-                "SELECT run_id, status, period, total_minor, paid_minor, journal_entry_id"
+                "SELECT run_id, status, period, total_minor, gross_minor, pph21_minor,"
+                " bpjs_minor, paid_minor, paid_pph21_minor, paid_bpjs_minor, journal_entry_id"
                 " FROM payroll_accruals WHERE run_id = :run_id"
             ),
             {"run_id": run_id},
@@ -577,7 +609,14 @@ def get_payroll_accrual(run_id: str) -> dict[str, object]:
         "status": row.status,
         "period": row.period,
         "total_minor": row.total_minor,
+        "gross_minor": row.gross_minor,
+        "pph21_minor": row.pph21_minor,
+        "bpjs_minor": row.bpjs_minor,
         "paid_minor": row.paid_minor,
+        "paid_pph21_minor": row.paid_pph21_minor,
+        "paid_bpjs_minor": row.paid_bpjs_minor,
+        "pph21_remaining_minor": row.pph21_minor - row.paid_pph21_minor,
+        "bpjs_remaining_minor": row.bpjs_minor - row.paid_bpjs_minor,
         "payment_status": "PAID" if row.paid_minor >= row.total_minor else "UNPAID",
         "finance_ref": f"FIN-{row.run_id}",
         "journal_entry_id": row.journal_entry_id,
