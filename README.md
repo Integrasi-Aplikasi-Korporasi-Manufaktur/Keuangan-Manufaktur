@@ -323,72 +323,381 @@ docker compose run --rm -T api python scripts/manage_api_key.py create \
 
 Plaintext key hanya dicetak sekali. `list` dan `revoke` tersedia di skrip yang sama.
 
-#### Dipanggil CRM
+#### Katalog endpoint dan payload
 
-| Method | Path | Scope | Idempotency-Key | Fungsi |
-|---|---|---|---|---|
-| POST | `/v1/credit-checks` | `ar:write` | — (stateless) | Cek exposure terhadap limit kredit |
-| POST | `/v1/discounts/calculate` | `ar:write` | — (stateless) | Hitung diskon quotation per item |
-| POST | `/v1/customer-advances` | `ar:write` | `customer-advance:{sales_order_id}` | Catat DP customer |
-| POST | `/v1/invoices` | `ar:write` | `invoice:{sales_order_id}` | Terbitkan invoice saat SO `SHIPPED` |
-| POST | `/v1/credit-notes` | `ar:write` | `credit-note:{complaint_id}` | Potong piutang dari komplain kualitas |
-| GET | `/v1/reports/aging?as_of=YYYY-MM-DD` | `ar:write` | — | Aging piutang per customer |
+Tabel indeks berikut adalah satu-satunya daftar endpoint. Contoh request dan respons ada di bawahnya, dikelompokkan per pemanggil. Nilai contoh konsisten: periode `2026-11`, cost center `PRD-01`, customer `CUST-01`, supplier `SUP-001`. Respons panjang dipangkas dengan `…`.
 
-#### Dipanggil HRM
+| Method | Path | Pemanggil | Scope | Idempotency-Key | Fungsi |
+|---|---|---|---|---|---|
+| POST | `/v1/credit-checks` | CRM | `ar:write` | — (stateless) | Cek exposure terhadap limit kredit |
+| POST | `/v1/discounts/calculate` | CRM | `ar:write` | — (stateless) | Hitung diskon quotation per item |
+| POST | `/v1/customer-advances` | CRM | `ar:write` | `customer-advance:{sales_order_id}` | Catat DP customer |
+| POST | `/v1/invoices` | CRM | `ar:write` | `invoice:{sales_order_id}` | Terbitkan invoice saat SO `SHIPPED` |
+| POST | `/v1/credit-notes` | CRM | `ar:write` | `credit-note:{complaint_id}` | Potong piutang dari komplain kualitas |
+| GET | `/v1/reports/aging?as_of=YYYY-MM-DD` | CRM | `ar:write` | — | Aging piutang per customer |
+| POST | `/v1/budget-reservations` | HRM | `payroll:write` | `budget-reservation:{manpower_request_id}` | Reservasi komitmen gaji |
+| POST | `/v1/payroll-accruals` | HRM | `payroll:write` | `payroll-accrual:{payroll_run_id}:{period}` | Posting beban gaji |
+| GET | `/v1/payroll-accruals/{run_id}` | HRM | `payroll:write` | — | Status accrual dan `payment_status` |
+| POST | `/v1/material-budget-reservations` | SCM | `ap:write` | `material-budget:{po_code}` | Reservasi anggaran bahan |
+| POST | `/v1/purchase-orders` | SCM | `ap:write` | `purchase-order:{po_code}` | PO sebagai dasar three-way match |
+| POST | `/v1/goods-receipts` | SCM | `ap:write` | `goods-receipt:{gr_code}` | Penerimaan barang |
+| POST | `/v1/vendor-bills` | SCM | `ap:write` | `vendor-bill:{supplier_invoice_no}` | Tagihan supplier |
+| POST | `/v1/material-consumptions` | SCM | `ap:write` | `material-consumption:{consumption_id}` | Utang dan HPP konsinyasi |
+| POST | `/v1/production-costs` | SCM | `ap:write` | `production-cost:{order_code}` | Biaya produksi per order |
+| POST | `/v1/vendor-debit-notes` | SCM | `ap:write` | `vendor-debit-note:{complaint_id}` | Klaim balik ke supplier |
+| GET | `/v1/budgets/{cost_center}/remaining?period=YYYY-MM` | HRM, SCM | `payroll:write` atau `ap:write` | — | Sisa anggaran per cost center |
+| GET | `/v1/reports/budget?period=YYYY-MM` | HRM, SCM | `payroll:write` atau `ap:write` | — | Laporan anggaran |
+| GET | `/healthz` | terbuka | — | — | Health check |
+| POST | `/oauth/token` | terbuka | — | — | Tukar client ID/secret demo jadi token |
+| GET | `/v1/dashboard?period=&as_of=&limit=` | Keuangan | `dashboard:read` | — | Read model dashboard |
+| POST | `/v1/payments` | Keuangan | `internal:write` | `payment:{reference_type}:{reference_id}` | Buat pembayaran (maker) |
+| POST | `/v1/payments/{payment_id}/approve` | Keuangan | `internal:write` | `payment-approve:{payment_id}` | Setujui pembayaran (checker) |
+| POST | `/v1/periods/{period}/close` | Keuangan | `internal:write` | — | Tutup buku |
+| POST | `/v1/periods/{period}/reopen` | Keuangan | `internal:write` | — | Buka buku dengan `approval_ref` |
+| GET | `/v1/reports/profit-loss?period=YYYY-MM` | Keuangan | `internal:write` | — | Laba rugi |
+| GET | `/v1/reports/balance-sheet?as_of=YYYY-MM-DD` | Keuangan | `internal:write` | — | Neraca |
+| GET | `/v1/journal-entries?period=&account=&limit=&offset=` | Keuangan | `internal:write` | — | Daftar jurnal |
+| GET | `/v1/journal-entries/{entry_id}` | Keuangan | `internal:write` | — | Detail jurnal |
 
-| Method | Path | Scope | Idempotency-Key | Fungsi |
-|---|---|---|---|---|
-| POST | `/v1/budget-reservations` | `payroll:write` | `budget-reservation:{manpower_request_id}` | Reservasi komitmen gaji |
-| POST | `/v1/payroll-accruals` | `payroll:write` | `payroll-accrual:{payroll_run_id}:{period}` | Posting beban gaji |
-| GET | `/v1/payroll-accruals/{run_id}` | `payroll:write` | — | Status accrual dan `payment_status` |
-| GET | `/v1/budgets/{cost_center}/remaining?period=YYYY-MM` | `payroll:write` atau `ap:write` | — | Sisa anggaran per cost center |
-| GET | `/v1/reports/budget?period=YYYY-MM` | `payroll:write` atau `ap:write` | — | Laporan anggaran |
+##### Dipanggil CRM
 
-#### Dipanggil SCM
+###### `POST /v1/credit-checks`
 
-| Method | Path | Scope | Idempotency-Key | Fungsi |
-|---|---|---|---|---|
-| POST | `/v1/material-budget-reservations` | `ap:write` | `material-budget:{po_code}` | Reservasi anggaran bahan |
-| POST | `/v1/purchase-orders` | `ap:write` | `purchase-order:{po_code}` | PO sebagai dasar three-way match |
-| POST | `/v1/goods-receipts` | `ap:write` | `goods-receipt:{gr_code}` | Penerimaan barang |
-| POST | `/v1/vendor-bills` | `ap:write` | `vendor-bill:{supplier_invoice_no}` | Tagihan supplier |
-| POST | `/v1/material-consumptions` | `ap:write` | `material-consumption:{consumption_id}` | Utang dan HPP konsinyasi |
-| POST | `/v1/production-costs` | `ap:write` | `production-cost:{order_code}` | Biaya produksi per order |
-| POST | `/v1/vendor-debit-notes` | `ap:write` | `vendor-debit-note:{complaint_id}` | Klaim balik ke supplier |
-| GET | `/v1/budgets/{cost_center}/remaining?period=YYYY-MM` | `ap:write` | — | Sisa anggaran untuk blokir pengiriman |
-| GET | `/v1/reports/budget?period=YYYY-MM` | `ap:write` | — | Laporan anggaran |
+Stateless, tanpa `Idempotency-Key`.
 
-#### Internal Keuangan dan operasional
+```json
+{"sales_order_id":"SO-1002","customer_id":"CUST-01","credit_limit_minor":50000000,"order_amount_minor":20000000}
+```
 
-| Method | Path | Scope | Fungsi |
-|---|---|---|---|
-| GET | `/healthz` | terbuka | Health check |
-| POST | `/oauth/token` | terbuka | Tukar client ID/secret demo jadi token |
-| GET | `/v1/dashboard?period=&as_of=&limit=` | `dashboard:read` | Read model dashboard |
-| POST | `/v1/payments` | `internal:write` | Buat pembayaran (maker) |
-| POST | `/v1/payments/{payment_id}/approve` | `internal:write` | Setujui pembayaran (checker) |
-| POST | `/v1/periods/{period}/close` | `internal:write` | Tutup buku |
-| POST | `/v1/periods/{period}/reopen` | `internal:write` | Buka buku dengan `approval_ref` |
-| GET | `/v1/reports/profit-loss?period=YYYY-MM` | `internal:write` | Laba rugi |
-| GET | `/v1/reports/balance-sheet?as_of=YYYY-MM-DD` | `internal:write` | Neraca |
-| GET | `/v1/journal-entries?period=&account=&limit=&offset=` | `internal:write` | Daftar jurnal |
-| GET | `/v1/journal-entries/{entry_id}` | `internal:write` | Detail jurnal |
-| GET | `/` dan aset | — | Dashboard Vue |
+```json
+{"sales_order_id":"SO-1002","customer_id":"CUST-01","credit_limit_minor":50000000,"order_amount_minor":20000000,"unpaid_invoices_minor":0,"advance_available_minor":0,"decision":"APPROVED","reason":"Exposure 20000000 dalam limit 50000000","exposure_minor":20000000,"remaining_limit_minor":30000000}
+```
 
-`POST /v1/payments` memakai `Idempotency-Key: payment:{reference_type}:{reference_id}`; approval memakai `payment-approve:{payment_id}`. Filter dashboard: `period`, `as_of`, `limit` (1–200).
+`exposure = max(0, piutang belum lunas + nilai SO − advance tersedia)`. Gagal: `400 PAYLOAD_INVALID`.
+
+###### `POST /v1/discounts/calculate`
+
+Stateless. Kuantitas `>=500` = 10%, `>=100` = 5%, selain itu 0%; CRM yang menerapkan ke `line_total`.
+
+```json
+{"customer_id":"CUST-01","customer_type":"RETAIL","items":[{"product_id":"PRD-01","quantity":500,"unit_price_minor":100000}]}
+```
+
+```json
+{"items":[{"product_id":"PRD-01","discount_percent":10}]}
+```
+
+Gagal: `400 DUPLICATE_PRODUCT` bila `product_id` berulang.
+
+###### `POST /v1/customer-advances`
+
+```json
+{"sales_order_id":"SO-DP-1","customer_id":"CUST-01","received_on":"2026-11-29","amount_minor":5000000}
+```
+
+```json
+{"advance_id":1,"sales_order_id":"SO-DP-1","customer_id":"CUST-01","status":"OPEN","received_on":"2026-11-29","currency":"IDR","amount_minor":5000000,"remaining_minor":5000000,"journal_entry_id":1}
+```
+
+Bila invoice untuk sales order itu sudah ada dan belum lunas, respons juga memuat `advance_applied_minor`, `applied_invoice_no`, dan `application_journal_entry_id`. Jurnal penerimaan `Dr Kas / Cr CustomerAdvance`; pemakaian `Dr CustomerAdvance / Cr Piutang`. Gagal: `409 ADVANCE_EXISTS`, `422 ADVANCE_CUSTOMER_MISMATCH`.
+
+###### `POST /v1/invoices`
+
+```json
+{"sales_order_id":"SO-1001","customer_id":"CUST-01","invoice_date":"2026-11-29","term_days":30,"items":[{"description":"Bracket","quantity":2,"unit_price_minor":5000000}]}
+```
+
+```json
+{"invoice_id":1,"invoice_no":"INV-SO-1001","sales_order_id":"SO-1001","customer_id":"CUST-01","status":"ISSUED","invoice_date":"2026-11-29","due_date":"2026-12-29","currency":"IDR","subtotal_minor":10000000,"tax_minor":1100000,"total_minor":11100000,"advance_applied_minor":0,"receivable_minor":11100000,"journal_entry_id":1,"items":[{"description":"Bracket","quantity":2,"unit_price_minor":5000000,"amount_minor":10000000}]}
+```
+
+PPN 11% dibulatkan ke bawah (`amount_minor * 11 // 100`). DP otomatis dipotong dari total bruto; status menjadi `PARTIALLY_PAID` atau `PAID`. Jurnal `Dr Piutang (neto) / Dr CustomerAdvance (jika ada) / Cr Pendapatan / Cr PPN Keluar`. Gagal: `400 IDEMPOTENCY_KEY_REQUIRED`, `409 IDEMPOTENCY_CONFLICT`, `409 INVOICE_EXISTS`, `422 ADVANCE_CUSTOMER_MISMATCH`, `422 PERIOD_CLOSED`.
+
+###### `POST /v1/credit-notes`
+
+```json
+{"complaint_id":"CMP-1","invoice_no":"INV-SO-1001","issued_on":"2026-11-25","amount_minor":2250000}
+```
+
+```json
+{"credit_note_id":1,"complaint_id":"CMP-1","invoice_no":"INV-SO-1001","issued_on":"2026-11-25","currency":"IDR","amount_minor":2250000,"tax_minor":247500,"total_minor":2497500,"receivable_minor":8602500,"journal_entry_id":1}
+```
+
+Jurnal `Dr Retur Penjualan / Dr PPN Keluar / Cr Piutang`. Gagal: `404 INVOICE_NOT_FOUND`, `409 CREDIT_NOTE_EXISTS`, `422 CREDIT_NOTE_EXCEEDS_RECEIVABLE`.
+
+###### `GET /v1/reports/aging`
+
+Parameter `as_of` (default hari ini). Dipecah dari `due_date`, bukan tanggal invoice.
+
+```json
+{"as_of":"2027-04-01","buckets_minor":{"0-30":0,"31-60":0,"61-90":0,">90":0},"customers":[{"customer_id":"CUST-01","buckets_minor":{"0-30":0,"31-60":0,"61-90":0,">90":0},"overdue_minor":0,"outstanding_minor":0}]}
+```
+
+##### Dipanggil HRM
+
+###### `POST /v1/budget-reservations`
+
+```json
+{"manpower_request_id":"MR-1","cost_center":"WH-01","period":"2026-11","headcount":10,"estimated_salary_minor":1000000,"currency":"IDR"}
+```
+
+```json
+{"reservation_id":1,"kind":"SALARY","status":"APPROVED","amount_minor":10000000,"remaining_minor":290000000}
+```
+
+Field HRM opsional yang diterima: `request_code`, `department_code`, `amount_minor`, `requester_system`, `position_title`, `reason`. `amount_minor` wajib sama dengan `headcount * estimated_salary_minor`. Gagal: `404 COST_CENTER_NOT_FOUND`, `409 RESERVATION_EXISTS`, `422 BUDGET_INSUFFICIENT`.
+
+###### `POST /v1/payroll-accruals`
+
+Payload ringkas dan payload HRM sama-sama diterima. `payroll_run_id`, `run_id`, dan `batch_code` adalah nilai yang sama; isi tepat satu.
+
+```json
+{"run_id":"PAY-2026-11","period":"2026-11","total_net_minor":9000000,"lines":[{"cost_center":"PRD-01","net_salary_minor":9000000,"tax_pph21_minor":500000,"bpjs_deduction_minor":250000}]}
+```
+
+```json
+{"run_id":"PAY-2026-11","status":"POSTED","period":"2026-11","total_minor":9000000,"gross_minor":9750000,"pph21_minor":500000,"bpjs_minor":250000,"paid_minor":0,"payment_status":"UNPAID","finance_ref":"FIN-PAY-2026-11","journal_entry_id":1}
+```
+
+Baris diagregasi per cost center. Jurnal `Dr Beban Gaji (gross) / Cr Utang Gaji (net) / Cr Utang PPh 21 / Cr Utang BPJS`. Gagal: `400 PAYROLL_RUN_INVALID`, `400 PAYROLL_TOTAL_INVALID`, `400 PAYROLL_LINE_INVALID`, `400 PAYROLL_COMPONENT_MISMATCH`, `409 PAYROLL_EXISTS`, `422 PAYROLL_TOTAL_MISMATCH`.
+
+###### `GET /v1/payroll-accruals/{run_id}`
+
+```json
+{"run_id":"PAY-2026-11","status":"POSTED","period":"2026-11","total_minor":9000000,"gross_minor":9750000,"pph21_minor":500000,"bpjs_minor":250000,"paid_minor":0,"paid_pph21_minor":0,"paid_bpjs_minor":0,"pph21_remaining_minor":500000,"bpjs_remaining_minor":250000,"payment_status":"UNPAID","finance_ref":"FIN-PAY-2026-11","journal_entry_id":1}
+```
+
+Gagal: `404 PAYROLL_NOT_FOUND`.
+
+##### Dipanggil SCM
+
+###### `POST /v1/material-budget-reservations`
+
+```json
+{"po_code":"PO-1001","cost_center":"PRD-01","period":"2026-11","amount_minor":100000000,"currency":"IDR"}
+```
+
+```json
+{"reservation_id":1,"kind":"MATERIAL","status":"APPROVED","amount_minor":100000000,"remaining_minor":100000000}
+```
+
+Reservasi bahan satu per `po_code`. `POST /v1/purchase-orders` untuk `po_code` yang sama memakai reservasi ini bila nominalnya sama; nominal berbeda → `409 RESERVATION_AMOUNT_MISMATCH`. Gagal: `404 COST_CENTER_NOT_FOUND`, `409 RESERVATION_EXISTS` (reservasi sudah dilepas), `422 BUDGET_INSUFFICIENT`.
+
+###### `POST /v1/purchase-orders`
+
+```json
+{"po_code":"PO-1001","supplier_code":"SUP-001","cost_center":"PRD-01","period":"2026-11","items":[{"item_code":"BRG-A","qty":1000,"unit_price_minor":100000}],"currency":"IDR"}
+```
+
+```json
+{"po_code":"PO-1001","total_minor":100000000,"status":"RECEIVED","budget_reservation_id":1,"remaining_minor":100000000}
+```
+
+PO otomatis membentuk reservasi bahan. Bila reservasi eksplisit sudah ada dengan nominal sama, reservasi itu dipakai. Gagal: `404 COST_CENTER_NOT_FOUND`, `409 PO_EXISTS`, `422 BUDGET_INSUFFICIENT`, `409 RESERVATION_AMOUNT_MISMATCH`.
+
+###### `POST /v1/goods-receipts`
+
+```json
+{"gr_code":"GR-1001","po_code":"PO-1001","items":[{"item_code":"BRG-A","qty":1000,"unit_price_minor":100000}],"ownership":"BUYER","currency":"IDR"}
+```
+
+```json
+{"gr_code":"GR-1001","po_code":"PO-1001","status":"RECEIVED","ownership":"BUYER"}
+```
+
+`ownership=SUPPLIER` menandai konsinyasi; utang baru terbentuk saat konsumsi. Gagal: `404 PO_NOT_FOUND`, `409 GR_EXISTS`, `422 GOODS_RECEIPT_MISMATCH`.
+
+###### `POST /v1/vendor-bills`
+
+```json
+{"supplier_invoice_no":"SI-1001","po_code":"PO-1001","gr_code":"GR-1001","bill_date":"2026-11-30","items":[{"item_code":"BRG-A","qty":1000,"unit_price_minor":100000}],"currency":"IDR"}
+```
+
+```json
+{"bill_no":"SI-1001","po_code":"PO-1001","status":"MATCHED","subtotal_minor":100000000,"ppn_minor":11000000,"payable_minor":111000000,"budget_released_minor":100000000,"journal_entry_id":1}
+```
+
+*Three-way match* eksak kuantitas dan harga. Jurnal `Dr Persediaan / Dr PPN Masukan / Cr Utang Usaha`; reservasi bahan dilepas sekali. Gagal: `404 PO_OR_GR_NOT_FOUND`, `409 VENDOR_BILL_EXISTS`, `422 THREE_WAY_MATCH_FAILED`, `422 CONSIGNMENT_REQUIRES_CONSUMPTION`.
+
+###### `POST /v1/material-consumptions`
+
+```json
+{"consumption_id":"MC-1001","po_code":"PO-1001","gr_code":"GR-1001","item_code":"BRG-A","qty":100,"unit_price_minor":100000,"consumption_date":"2026-12-01","currency":"IDR"}
+```
+
+```json
+{"consumption_id":"MC-1001","status":"RECOGNIZED","amount_minor":10000000,"ppn_minor":1100000,"payable_minor":11100000,"hpp_minor":10000000,"journal_entry_id":1}
+```
+
+Hanya untuk GR `ownership=SUPPLIER`. Jurnal `Dr HPP / Dr PPN Masukan / Cr Utang Usaha`. Gagal: `404 PO_OR_GR_NOT_FOUND`, `409 CONSUMPTION_EXISTS`, `422 NOT_CONSIGNMENT`, `422 THREE_WAY_MATCH_FAILED`.
+
+###### `POST /v1/production-costs`
+
+```json
+{"order_code":"PRD-1001","amount_minor":25000000,"recorded_on":"2026-12-01","currency":"IDR"}
+```
+
+```json
+{"order_code":"PRD-1001","amount_minor":25000000,"status":"RECORDED"}
+```
+
+Gagal: `409 PRODUCTION_COST_EXISTS`, `422 PERIOD_CLOSED`.
+
+###### `POST /v1/vendor-debit-notes`
+
+```json
+{"complaint_id":"CMP-1","supplier_code":"SUP-001","lot_no":"LOT-1001","issued_on":"2026-11-30"}
+```
+
+```json
+{"debit_note_no":"DN-CMP-1","complaint_id":"CMP-1","status":"ISSUED","amount_minor":2497500,"currency":"IDR"}
+```
+
+Nominal diambil dari CreditNote untuk `complaint_id`. Gagal: `422 COMPLAINT_NOT_APPROVED`.
+
+##### Dipanggil HRM dan SCM
+
+###### `GET /v1/budgets/{cost_center}/remaining`
+
+Parameter `period` opsional; tanpa `period` menjumlahkan semua periode.
+
+```json
+{"cost_center":"PRD-01","remaining_minor":100000000,"period":"2026-11"}
+```
+
+Gagal: `404 BUDGET_NOT_FOUND`, `404 COST_CENTER_NOT_FOUND`, `400 PERIOD_INVALID`.
+
+###### `GET /v1/reports/budget`
+
+Parameter `period` opsional.
+
+```json
+{"budgets":{"PRD-01":100000000,"WH-01":300000000}}
+```
+
+##### Internal Keuangan dan terbuka
+
+###### `GET /healthz`
+
+```json
+{"status":"ok","database":"ok"}
+```
+
+Gagal: `503 DATABASE_UNAVAILABLE`.
+
+###### `POST /oauth/token`
+
+```json
+{"client_id":"fin-demo","client_secret":"demo"}
+```
+
+```json
+{"access_token":"…","token_type":"Bearer","expires_in":3600,"scope":"dashboard:read,internal:write,ar:write,ap:write,payroll:write"}
+```
+
+Gagal: `401 UNAUTHORIZED`.
+
+###### `GET /v1/dashboard`
+
+Parameter `period`, `as_of`, `limit` (1–200, default 50). Respons berikut dipangkas pada isi daftar.
+
+```json
+{"period":"2026-11","as_of":"2026-12-01","summary":{"cash_minor":0,"receivables_minor":0,"payables_minor":0,"pending_payments_count":0,"pending_payments_minor":0,"budget_remaining_minor":400000000,"period_status":"OPEN"},"receivables":{"as_of":"2026-12-01","buckets_minor":{"0-30":0,"31-60":0,"61-90":0,">90":0},"customers":[]},"payables":{"outstanding_minor":0,"bills":[]},"payments":{"pending":[],"pending_count":0,"pending_minor":0},"budgets":{"PRD-01":200000000,"WH-01":300000000},"payroll":{"accruals":[],"outstanding_minor":0},"journal":[],"audit":[],"profit_loss":{"period":"2026-11","revenue_minor":0,"retur_minor":0,"hpp_minor":0,"salary_expense_minor":0,"repair_expense_minor":0,"profit_minor":0},"balance_sheet":{"as_of":"2026-12-01","assets":{},"liabilities":{},"equity_minor":0,"total_assets_minor":0,"total_liabilities_equity_minor":0,"balanced":true}}
+```
+
+###### `POST /v1/payments`
+
+`reference_type`: `INVOICE`, `VENDOR_BILL`, `PAYROLL`, `PAYROLL_PPH21`, `PAYROLL_BPJS`.
+
+```json
+{"reference_type":"INVOICE","reference_id":"INV-SO-1001","paid_on":"2026-12-01","amount_minor":11100000}
+```
+
+```json
+{"payment_id":1,"reference_type":"INVOICE","reference_id":"INV-SO-1001","status":"PENDING","paid_on":"2026-12-01","currency":"IDR","amount_minor":11100000,"maker":"fin-demo"}
+```
+
+Gagal: `404 INVOICE_NOT_FOUND`/`VENDOR_BILL_NOT_FOUND`/`PAYROLL_NOT_FOUND`, `409 PAYMENT_EXISTS`, `422 PAYMENT_EXCEEDS_RECEIVABLE`, `422 REFERENCE_TYPE_UNSUPPORTED`.
+
+###### `POST /v1/payments/{payment_id}/approve`
+
+Tanpa body.
+
+```json
+{"payment_id":1,"reference_type":"INVOICE","reference_id":"INV-SO-1001","status":"PAID","paid_on":"2026-12-01","currency":"IDR","amount_minor":11100000,"maker":"fin-demo","checker":"fin-checker","approved_at":"2026-12-01T10:00:00+00:00","reference_status":"PAID","journal_entry_id":2,"invoice_status":"PAID"}
+```
+
+Jurnal menyesuaikan tipe: invoice `Dr Kas / Cr Piutang`; vendor bill `Dr Utang Usaha / Cr Kas`; payroll net `Dr Utang Gaji / Cr Kas`; remitansi `Dr Utang PPh 21` atau `Dr Utang BPJS / Cr Kas`. Gagal: `404 PAYMENT_NOT_FOUND`, `409 PAYMENT_NOT_PENDING`, `422 SELF_APPROVAL`, `422 PAYMENT_EXCEEDS_RECEIVABLE`.
+
+###### `POST /v1/periods/{period}/close`
+
+Tanpa body; hanya setelah tanggal 5 bulan berikutnya.
+
+```json
+{"period":"2026-10","status":"CLOSED","closed_at":"2026-12-01T10:00:00+00:00","closed_by":"fin-checker"}
+```
+
+Gagal: `400 PERIOD_INVALID`, `422 PERIOD_CLOSE_TOO_EARLY`.
+
+###### `POST /v1/periods/{period}/reopen`
+
+```json
+{"approval_ref":"APR-2026-10"}
+```
+
+```json
+{"period":"2026-10","status":"OPEN","approval_ref":"APR-2026-10","reopened_by":"fin-checker"}
+```
+
+Gagal: `400 PERIOD_INVALID`, `409 PERIOD_NOT_CLOSED`.
+
+###### `GET /v1/reports/profit-loss`
+
+Laporan dihitung dari jurnal.
+
+```json
+{"period":"2026-11","revenue_minor":10000000,"retur_minor":0,"hpp_minor":0,"salary_expense_minor":0,"repair_expense_minor":0,"profit_minor":10000000}
+```
+
+Gagal: `400 PERIOD_INVALID`.
+
+###### `GET /v1/reports/balance-sheet`
+
+```json
+{"as_of":"2026-12-31","assets":{"Kas":11100000,"Piutang":0,"Persediaan":0,"PPN Masukan":0},"liabilities":{"Utang Usaha":0,"Utang Gaji":0,"Utang PPh 21":0,"Utang BPJS":0,"CustomerAdvance":0,"PPN Keluar":1100000},"equity_minor":10000000,"total_assets_minor":11100000,"total_liabilities_equity_minor":11100000,"balanced":true}
+```
+
+Gagal: `400 PERIOD_INVALID` (format `as_of` salah).
+
+###### `GET /v1/journal-entries`
+
+Parameter `period`, `account`, `limit` (1–200), `offset`.
+
+```json
+{"entries":[{"entry_id":1,"period":"2026-11","posted_on":"2026-11-29","memo":"Invoice INV-SO-1001 untuk CUST-01","lines":[{"account":"Piutang","debit_minor":11100000,"credit_minor":0}],"debit_minor":11100000,"credit_minor":11100000}],"total":1,"limit":50,"offset":0}
+```
+
+###### `GET /v1/journal-entries/{entry_id}`
+
+```json
+{"entry_id":1,"period":"2026-11","posted_on":"2026-11-29","memo":"Invoice INV-SO-1001 untuk CUST-01","lines":[{"account":"Piutang","debit_minor":11100000,"credit_minor":0},{"account":"Pendapatan","debit_minor":0,"credit_minor":10000000},{"account":"PPN Keluar","debit_minor":0,"credit_minor":1100000}],"debit_minor":11100000,"credit_minor":11100000}
+```
+
+Gagal: `404 JOURNAL_ENTRY_NOT_FOUND`.
 
 #### Callback dari Keuangan ke mitra
 
-Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key asli peristiwa dan `X-Request-ID`. Gagal kirim → masuk `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik); transaksi tidak dibatalkan.
+Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key asli peristiwa dan `X-Request-ID`. Gagal kirim → masuk `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik); transaksi tidak dibatalkan. Semua respons non-2xx di-retry, termasuk `401`/`403`/`409`.
 
 | Tujuan | Method dan path | Auth | Idempotency-Key | Payload |
 |---|---|---|---|---|
 | CRM | POST `/api/v1/external/invoices/{invoice_no}/payment-callback` | `X-API-Key: $CRM_API_KEY` | `invoice:{sales_order_id}` | `invoice_no`, `sales_order_id`, `status` (`UNPAID`/`PARTIAL`/`PAID`), `paid_minor`, `outstanding_minor`, `currency` |
+| CRM | PATCH `/sales-orders/{sales_order_id}/status` | `X-API-Key: $CRM_API_KEY` | `sales-order-status:{sales_order_id}` | `status` (`COMPLETED`) |
 | HRM | POST `/api/v1/external/payroll/{run_id}/payment-callback` | Bearer OAuth client `kel2_keuangan` | `payroll-accrual:{run_id}:{period}` | `payment_status` (`UNPAID`/`PAID`), `finance_ref`, `amount_minor`, `currency`, `note` |
 | SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer $SCM_API_KEY` | `vendor-bill:{supplier_invoice_no}` | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
 | SCM | POST `/api/v1/external/vendor-debit-notes/{debit_note_no}` | `Authorization: Bearer $SCM_API_KEY` | `vendor-debit-note:{complaint_id}` | `lot_no`, `supplier_code`, `amount_minor`, `currency` |
 
-`{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. Keuangan belum memanggil `PATCH /sales-orders/{id}/status`; status pelunasan invoice hanya dikirim lewat payment-callback CRM. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa kredensial tidak dikirim dan tetap `PENDING` dengan `last_error`.
+`{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. PATCH `COMPLETED` diantrekan setiap invoice mencapai `PAID` (approval pembayaran atau DP yang menutup seluruh tagihan), setelah payment-callback. CRM hanya menerima `SHIPPED → COMPLETED` dan menolak `409` bila invoice belum tercatat di CRM; antrean me-retry sampai berhasil. `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM supaya PATCH dikenali sebagai modul `FINANCE`. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa kredensial tidak dikirim dan tetap `PENDING` dengan `last_error`.
 
 #### Status boundary
 
@@ -403,132 +712,14 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 #### Aturan bersama
 
 - Error selalu `{"error": {"code", "message", "request_id"}}`: `400` payload, `401`/`403` auth, `404` tidak ada, `409` konflik/idempotensi, `422` aturan bisnis.
-- `Idempotency-Key` wajib pada semua mutasi di tabel; key sama + payload sama → response lama, payload beda → `409`.
+- `Idempotency-Key` wajib pada semua mutasi di katalog; key sama + payload sama → response lama, payload beda → `409`; header hilang → `400 IDEMPOTENCY_KEY_REQUIRED`.
 - `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response serta callback.
-- Uang selalu integer satuan minor (`amount_minor`) dengan `currency` `IDR`.
+- Uang selalu integer satuan minor (`amount_minor`) dengan `currency` `IDR`; PPN 11% dibulatkan ke bawah.
+- Periode tertutup menolak mutasi uang dan biaya dengan `422 PERIOD_CLOSED`; tutup buku baru boleh setelah tanggal 5 bulan berikutnya, buka kembali butuh `approval_ref`.
+- Anggaran disimpan per `(cost_center, period)`; reservasi bahan satu per `po_code` dan dipakai bersama oleh `purchase-orders` dan `material-budget-reservations`. Reservasi yang sudah dilepas tidak bisa dipakai ulang.
 - Diskon quotation dihitung stateless: kuantitas `>=500` = 10%, `>=100` = 5%, selain itu 0%. CRM yang menerapkan ke `line_total`.
 
-Contoh:
-
-```bash
-TOKEN=$(make -s token)   # atau blok curl pada bagian Perintah normal
-curl -sS "http://127.0.0.1:8000/v1/dashboard?period=2026-01&limit=20" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Posting invoice. Key idempotensi kanonik: `invoice:{sales_order_id}`. Satu sales order hanya boleh punya satu invoice; kirim ulang key dan payload yang sama mengembalikan response tersimpan.
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/invoices \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: invoice:SO-1001" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sales_order_id": "SO-1001",
-    "customer_id": "CUST-01",
-    "invoice_date": "2026-11-29",
-    "term_days": 30,
-    "items": [
-      {"description": "Bracket", "quantity": 2, "unit_price_minor": 5000000}
-    ]
-  }'
-```
-
-Response `201`: `invoice_no`, `status` (`ISSUED`/`PARTIALLY_PAID`/`PAID`), `due_date`, `subtotal_minor`, `tax_minor` (11%), `total_minor`, `advance_applied_minor`, `receivable_minor`, `journal_entry_id`, dan `items`. Jika ada `CustomerAdvance` untuk sales order yang sama, DP dipotong otomatis dari total bruto dan jurnal menjadi `Dr Piutang (neto) / Dr CustomerAdvance / Cr Pendapatan / Cr PPN Keluar`; callback CRM `PARTIAL`/`PAID` ikut diantrekan. Header `Idempotency-Key` hilang → `400 IDEMPOTENCY_KEY_REQUIRED`; key sama payload beda → `409 IDEMPOTENCY_CONFLICT`; sales order sudah punya invoice → `409 INVOICE_EXISTS`.
-
-Cek kredit memakai piutang belum lunas dan `CustomerAdvance` yang belum terpakai:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/credit-checks \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{
-    "sales_order_id": "SO-1002", "customer_id": "CUST-01",
-    "credit_limit_minor": 50000000, "order_amount_minor": 20000000
-  }'
-```
-
-Respons `200` berisi `decision` `APPROVED`/`REJECTED`, `reason`, `exposure_minor`, `remaining_limit_minor`, `unpaid_invoices_minor`, dan `advance_available_minor`. `exposure = max(0, piutang belum lunas + nilai SO − advance tersedia)`.
-
-Uang muka customer dicatat sebagai liabilitas dengan jurnal `Dr Kas / Cr CustomerAdvance`:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/customer-advances \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: customer-advance:SO-1002" \
-  -H "Content-Type: application/json" \
-  -d '{"sales_order_id":"SO-1002","customer_id":"CUST-01","received_on":"2026-11-29","amount_minor":5000000}'
-```
-
-Respons `201`: `advance_id`, `status` (`OPEN`/`APPLIED`), `remaining_minor`, `journal_entry_id`; jika invoice untuk sales order itu sudah ada dan belum lunas, respons juga memuat `advance_applied_minor`, `applied_invoice_no`, dan `application_journal_entry_id`. Sales order yang sama dengan key baru → `409 ADVANCE_EXISTS`.
-
-Credit note memotong piutang karena komplain kualitas. Key kanonik `credit-note:{complaint_id}`:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/credit-notes \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: credit-note:CMP-1" \
-  -H "Content-Type: application/json" \
-  -d '{"complaint_id":"CMP-1","invoice_no":"INV-SO-1001","issued_on":"2026-11-25","amount_minor":2250000}'
-```
-
-Respons `201`: `tax_minor` 11%, `total_minor`, `receivable_minor`, `journal_entry_id`. Jurnal `Dr Retur Penjualan / Dr PPN Keluar / Cr Piutang`. Total melebihi sisa piutang → `422 CREDIT_NOTE_EXCEEDS_RECEIVABLE`; invoice tidak ada → `404 INVOICE_NOT_FOUND`.
-
-Aging dihitung dari `due_date`, bukan tanggal invoice:
-
-```bash
-curl -sS "http://127.0.0.1:8000/v1/reports/aging?as_of=2027-04-01" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Respons berisi `buckets_minor` (`0-30`, `31-60`, `61-90`, `>90`), `customers[].buckets_minor`, dan `customers[].overdue_minor`. `OVERDUE` dihitung saat dibaca dari `due_date < as_of`, tidak disimpan sebagai status.
-
-Pembayaran dibuat maker lalu disetujui checker berbeda. Status awal `PENDING`:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/payments \
-  -H "Authorization: Bearer $TOKEN_MAKER" \
-  -H "Idempotency-Key: payment:INVOICE:INV-SO-1001" \
-  -H "Content-Type: application/json" \
-  -d '{"reference_type":"INVOICE","reference_id":"INV-SO-1001","paid_on":"2026-12-01","amount_minor":11100000}'
-```
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/payments/1/approve \
-  -H "Authorization: Bearer $TOKEN_CHECKER" \
-  -H "Idempotency-Key: payment-approve:1"
-```
-
-Approval memposting jurnal `Dr Kas / Cr Piutang`, mengubah status invoice menjadi `PARTIALLY_PAID`/`PAID`, dan mengirim callback ke `$CRM_BASE_URL/api/v1/external/invoices/{invoice_no}/payment-callback` dengan header `Idempotency-Key: invoice:{sales_order_id}`. Maker yang sama → `422 SELF_APPROVAL`. Callback gagal disimpan di `callback_attempts` dan di-retry tiap `CALLBACK_RETRY_SECONDS` (default 5 detik) di proses API dengan key yang sama. Callback ke HRM memakai Bearer OAuth `kel2_keuangan`; callback ke CRM memakai `X-API-Key`, callback ke SCM memakai Bearer dari environment. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa key tidak dikirim; status tetap `PENDING` dengan `last_error` sampai key diisi.
-
-Tutup buku setelah tanggal 5 bulan berikutnya; periode tertutup menolak mutasi uang dengan `422 PERIOD_CLOSED`:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/periods/2026-10/close \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Buka kembali butuh referensi persetujuan tertulis:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/v1/periods/2026-10/reopen \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"approval_ref":"APR-2026-10"}'
-```
-
-Laporan dihitung dari jurnal, bukan tabel tersimpan:
-
-```bash
-curl -sS "http://127.0.0.1:8000/v1/reports/profit-loss?period=2026-11" -H "Authorization: Bearer $TOKEN"
-curl -sS "http://127.0.0.1:8000/v1/reports/balance-sheet?as_of=2026-12-31" -H "Authorization: Bearer $TOKEN"
-```
-
-`profit-loss` mengembalikan `revenue_minor`, `retur_minor`, `hpp_minor`, `salary_expense_minor`, `repair_expense_minor`, `profit_minor`. `balance-sheet` mengembalikan `assets`, `liabilities`, `equity_minor`, `total_assets_minor`, `total_liabilities_equity_minor`, `balanced`.
-
-Anggaran disimpan per `(cost_center, period)`. `POST /v1/budget-reservations` menahan komitmen gaji; `POST /v1/material-budget-reservations` menahan anggaran bahan. Keduanya idempoten dan menolak kekurangan dengan `422 BUDGET_INSUFFICIENT` tanpa reservasi sebagian. `GET /v1/budgets/{cost_center}/remaining?period=YYYY-MM` memakai anggaran periode itu; tanpa `period` menjumlahkan semua periode. Periode tanpa anggaran → `404 BUDGET_NOT_FOUND`. `GET /v1/reports/budget?period=YYYY-MM` memfilter laporan; tanpa `period` mengagregasi semua periode.
-
-Alur SCM: `POST /v1/purchase-orders` membentuk `MaterialBudgetReservation`; `POST /v1/goods-receipts` mencatat penerimaan; `POST /v1/vendor-bills` melakukan *three-way match* eksak, membentuk utang, melepas reservasi bahan, dan mengirim status ke SCM. `POST /v1/material-consumptions` mengakui utang dan HPP konsinyasi; `POST /v1/production-costs` mencatat biaya per order. `POST /v1/vendor-debit-notes` membuat klaim balik dari CreditNote yang sudah ada dan mengirimkannya ke SCM.
-
-Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`, `total_minor`, baris `cost_center`/`amount_minor`) maupun payload HRM (`run_id`/`batch_code`, `total_net_minor`, baris karyawan dengan `net_salary_minor`, `gross_salary_minor`, `tax_pph21_minor`, `bpjs_deduction_minor`). Baris diagregasi per cost center; jurnal `Dr Beban Gaji` sebesar gross, `Cr Utang Gaji` sebesar net, `Cr Utang PPh 21`, dan `Cr Utang BPJS`. `GET /v1/payroll-accruals/{run_id}` mengembalikan `payment_status`, `finance_ref`, dan sisa PPh/BPJS. Pembayaran net memakai `reference_type` `PAYROLL`; remitansi memakai `PAYROLL_PPH21` atau `PAYROLL_BPJS`, keduanya lewat maker-checker `POST /v1/payments` lalu approve. `reference_type` `VENDOR_BILL` mengirim status pelunasan ke SCM.
+Contoh alur HTTP yang bisa dijalankan ada di `examples/api_demo.py`; demo ini memakai database demo yang sudah di-seed.
 
 ### Database dan migrasi
 
@@ -536,7 +727,7 @@ Payroll: `POST /v1/payroll-accruals` menerima payload ringkas (`payroll_run_id`,
 - `api` menjalankan `alembic upgrade head` sebelum uvicorn start.
 - Database test `<POSTGRES_DB>_test` (default `keuangan_test`) dibuat sekali oleh `deploy/initdb/01-test-db.sh` saat volume pertama diinisialisasi; pytest selalu memakai database ini, bukan database utama.
 - Skema dikelola Alembic di `migrations/versions/`. Jangan menulis DDL manual; revisi yang sudah dipakai tidak diedit, buat revisi baru.
-- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `0010_budget_periods` menambahkan periode anggaran; `0011_invoice_advances` menambahkan `advance_applied_minor`; `0012_payroll_deductions` menambahkan gross/PPh/BPJS dan tipe pembayaran remitansi; `0013_api_keys` menambahkan API key masuk. `alembic downgrade 0008` menghapus data seed tersebut.
+- `0009_demo_seed` mengisi data demo 2026-11 (invoice, DP, credit note, pembayaran, vendor bill, payroll, reservasi anggaran, audit) agar dashboard tidak kosong. `0010_budget_periods` menambahkan periode anggaran; `0011_invoice_advances` menambahkan `advance_applied_minor`; `0012_payroll_deductions` menambahkan gross/PPh/BPJS dan tipe pembayaran remitansi; `0013_api_keys` menambahkan API key masuk; `0014_callback_method` menambahkan kolom `method` pada `callback_attempts` untuk PATCH status sales order. `alembic downgrade 0008` menghapus data seed tersebut.
 - pytest dijalankan lewat Compose (`make test`) dan memakai database `<POSTGRES_DB>_test`; `tests/conftest.py` memaksa `DATABASE_URL` ke `TEST_DATABASE_URL` agar suite tidak menulis ke database utama.
 - `tests/test_openapi_contract.py` mengunci daftar path, method, dan status di OpenAPI. Route baru atau kontrak yang berubah harus memperbarui test itu, `API-CONTRACT.md`, dan route FastAPI pada commit yang sama.
 
