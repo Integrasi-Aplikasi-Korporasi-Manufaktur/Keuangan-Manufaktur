@@ -5,7 +5,14 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 ASSETS = ("Kas", "Piutang", "Persediaan", "PPN Masukan")
-LIABILITIES = ("Utang Usaha", "Utang Gaji", "CustomerAdvance", "PPN Keluar")
+LIABILITIES = (
+    "Utang Usaha",
+    "Utang Gaji",
+    "Utang PPh 21",
+    "Utang BPJS",
+    "CustomerAdvance",
+    "PPN Keluar",
+)
 EXPENSES = ("Retur Penjualan", "HPP", "Beban Gaji", "Beban Perbaikan")
 REVENUE = ("Pendapatan",)
 BUCKETS = ("0-30", "31-60", "61-90", ">90")

@@ -33,9 +33,12 @@ def reserve(body: dict | None = None, headers: dict | None = None, key: str = "b
     )
 
 
-def remaining(cost_center: str = "WH-01", headers: dict | None = None):
+def remaining(cost_center: str = "WH-01", headers: dict | None = None, period: str | None = None):
+    params = {"period": period} if period else None
     return client.get(
-        f"/v1/budgets/{cost_center}/remaining", headers=headers or bearer("hrm-kel12")
+        f"/v1/budgets/{cost_center}/remaining",
+        params=params,
+        headers=headers or bearer("hrm-kel12"),
     )
 
 
@@ -55,6 +58,59 @@ def test_budget_reservation_and_remaining() -> None:
     assert response.json()["remaining_minor"] == 290_000_000
     assert remaining().json()["remaining_minor"] == 290_000_000
     assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+def test_hrm_payload_and_period_remaining() -> None:
+    response = reserve(
+        body={
+            "manpower_request_id": "MR-HRM",
+            "request_code": "MR-HRM",
+            "cost_center": "WH-01",
+            "department_code": "SCM",
+            "period": "2026-11",
+            "headcount": 2,
+            "estimated_salary_minor": 5_000_000,
+            "amount_minor": 10_000_000,
+            "requester_system": "SCM",
+            "position_title": "Operator",
+            "reason": "Kenaikan volume",
+            "currency": "IDR",
+        },
+        key="budget-reservation:MR-HRM",
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["amount_minor"] == 10_000_000
+    assert remaining(period="2026-11").json()["remaining_minor"] == 290_000_000
+    assert remaining(period="2026-11").json()["period"] == "2026-11"
+    missing_period = remaining(period="2026-12")
+    assert missing_period.status_code == 404
+    assert missing_period.json()["error"]["code"] == "BUDGET_NOT_FOUND"
+    assert client.get(
+        "/v1/reports/budget",
+        params={"period": "2026-11"},
+        headers=bearer("hrm-kel12"),
+    ).json()["budgets"] == {"PRD-01": 200_000_000, "WH-01": 290_000_000}
+    assert client.get(
+        "/v1/reports/budget",
+        params={"period": "2026-12"},
+        headers=bearer("hrm-kel12"),
+    ).json()["budgets"] == {}
+
+    mismatch = reserve(
+        body={
+            "manpower_request_id": "MR-MISMATCH",
+            "cost_center": "WH-01",
+            "period": "2026-11",
+            "headcount": 2,
+            "estimated_salary_minor": 5_000_000,
+            "amount_minor": 1,
+            "currency": "IDR",
+        },
+        key="budget-reservation:MR-MISMATCH",
+    )
+    assert mismatch.status_code == 400
+    assert mismatch.json()["error"]["code"] == "PAYLOAD_INVALID"
 
 
 def test_budget_reservation_is_idempotent_and_conflicts() -> None:
@@ -111,11 +167,17 @@ def test_material_reservation_and_report() -> None:
         headers={**bearer("scm-kel8"), "Idempotency-Key": "material-budget:PO-1"},
     )
     report = client.get("/v1/reports/budget", headers=bearer("hrm-kel12"))
+    period_report = client.get(
+        "/v1/reports/budget",
+        params={"period": "2026-11"},
+        headers=bearer("hrm-kel12"),
+    )
 
     assert response.status_code == 201, response.text
     assert response.json()["remaining_minor"] == 0
     assert report.status_code == 200
     assert report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
+    assert period_report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
 
 
 def test_unknown_cost_center_and_scope() -> None:
@@ -132,4 +194,74 @@ def test_reservation_survives_engine_restart() -> None:
     engine.dispose()
 
     assert remaining().json()["remaining_minor"] == 290_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+PO_ITEM = [{"item_code": "BRG-A", "qty": 1000, "unit_price_minor": 100_000}]
+
+
+def material_reservation(po_code: str = "PO-REUSE", amount_minor: int = 100_000_000, key: str | None = None):
+    return client.post(
+        "/v1/material-budget-reservations",
+        json={
+            "po_code": po_code,
+            "cost_center": "PRD-01",
+            "period": "2026-11",
+            "amount_minor": amount_minor,
+            "currency": "IDR",
+        },
+        headers={
+            **bearer("scm-kel8"),
+            "Idempotency-Key": key or f"material-budget:{po_code}",
+        },
+    )
+
+
+def purchase_order(po_code: str = "PO-REUSE", key: str | None = None):
+    return client.post(
+        "/v1/purchase-orders",
+        json={
+            "po_code": po_code,
+            "supplier_code": "SUP-001",
+            "cost_center": "PRD-01",
+            "period": "2026-11",
+            "items": PO_ITEM,
+            "currency": "IDR",
+        },
+        headers={
+            **bearer("scm-kel8"),
+            "Idempotency-Key": key or f"purchase-order:{po_code}",
+        },
+    )
+
+
+def test_purchase_order_reuses_material_reservation() -> None:
+    reserved = material_reservation()
+    created = purchase_order()
+
+    assert reserved.status_code == 201, reserved.text
+    assert created.status_code == 201, created.text
+    assert created.json()["budget_reservation_id"] == reserved.json()["reservation_id"]
+    assert created.json()["remaining_minor"] == 100_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+    assert scalar("SELECT amount_minor FROM budget_reservations") == 100_000_000
+
+
+def test_material_reservation_reuses_purchase_order_reservation() -> None:
+    created = purchase_order()
+    reserved = material_reservation()
+
+    assert created.status_code == 201, created.text
+    assert reserved.status_code == 201, reserved.text
+    assert reserved.json()["reservation_id"] == created.json()["budget_reservation_id"]
+    assert reserved.json()["remaining_minor"] == 100_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+def test_material_reservation_amount_mismatch_is_conflict() -> None:
+    assert material_reservation(amount_minor=90_000_000).status_code == 201
+    created = purchase_order()
+
+    assert created.status_code == 409
+    assert created.json()["error"]["code"] == "RESERVATION_AMOUNT_MISMATCH"
     assert scalar("SELECT count(*) FROM budget_reservations") == 1

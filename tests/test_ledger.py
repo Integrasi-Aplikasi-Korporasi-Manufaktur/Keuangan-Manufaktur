@@ -129,6 +129,8 @@ def test_balance_sheet_matches_canonical_numbers() -> None:
     assert body["liabilities"] == {
         "Utang Usaha": 0,
         "Utang Gaji": 0,
+        "Utang PPh 21": 0,
+        "Utang BPJS": 0,
         "CustomerAdvance": -27_000_000,
         "PPN Keluar": 11_000_000,
     }

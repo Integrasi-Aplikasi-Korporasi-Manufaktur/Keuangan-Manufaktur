@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -39,6 +41,42 @@ def test_wrong_secret_and_unknown_client_are_401() -> None:
 
 def test_dashboard_requires_token() -> None:
     response = client.get("/v1/dashboard")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_api_key_authenticates_and_checks_scope() -> None:
+    key = "kunci-keuangan-demo"
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO api_keys (name, key_hash, scopes)"
+                " VALUES ('keuangan', :hash, 'dashboard:read')"
+            ),
+            {"hash": hashlib.sha256(key.encode()).hexdigest()},
+        )
+
+    response = client.get("/v1/dashboard", headers={"X-API-Key": key})
+    forbidden = client.post(
+        "/v1/invoices",
+        headers={"X-API-Key": key, "Idempotency-Key": "invoice:API-KEY"},
+        json={
+            "sales_order_id": "SO-API-KEY",
+            "customer_id": "CUST-01",
+            "invoice_date": "2026-11-29",
+            "term_days": 30,
+            "items": [{"description": "Bracket", "quantity": 1, "unit_price_minor": 1}],
+        },
+    )
+
+    assert response.status_code == 200
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_unknown_api_key_is_401() -> None:
+    response = client.get("/v1/dashboard", headers={"X-API-Key": "tidak-ada"})
+
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
 
@@ -91,12 +129,35 @@ def test_dashboard_shape_and_numbers() -> None:
     seed_ledger()
     body = client.get("/v1/dashboard", headers=bearer("fin-demo"), params={"period": "2026-01"}).json()
 
-    assert set(body) == {"journal", "audit", "profit_loss", "balance_sheet"}
+    assert set(body) == {
+        "period",
+        "as_of",
+        "summary",
+        "receivables",
+        "payables",
+        "payments",
+        "budgets",
+        "payroll",
+        "journal",
+        "audit",
+        "profit_loss",
+        "balance_sheet",
+    }
     assert body["journal"][0]["lines"][0] == {"account": "Kas", "debit": 200000000, "credit": 0}
     assert body["audit"][0]["request_id"] == "seed-1"
     assert body["profit_loss"]["profit_minor"] == 0
     assert body["balance_sheet"]["total_assets_minor"] == 300000000
     assert body["balance_sheet"]["total_liabilities_equity_minor"] == 300000000
+    assert body["summary"]["cash_minor"] == 200000000
+    assert body["summary"]["receivables_minor"] == 0
+    assert body["summary"]["budget_remaining_minor"] == 500000000
+    assert body["receivables"]["buckets_minor"] == {
+        "0-30": 0,
+        "31-60": 0,
+        "61-90": 0,
+        ">90": 0,
+    }
+    assert body["payments"]["pending"] == []
 
 
 def test_dashboard_survives_engine_restart() -> None:

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from features.vendor_payroll import repository
 from shared import idempotency
 from shared.auth import Client, require_scope
+from shared.errors import ApiError
 
 router = APIRouter()
 
@@ -233,17 +234,135 @@ class PayrollLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     cost_center: str = Field(min_length=1)
-    amount_minor: int = Field(gt=0)
+    amount_minor: int | None = Field(default=None, ge=0)
+    net_salary_minor: int | None = Field(default=None, ge=0)
+    employee_code: str | None = None
+    full_name: str | None = None
+    department_code: str | None = None
+    department_name: str | None = None
+    base_salary_minor: int | None = Field(default=None, ge=0)
+    fixed_allowance_minor: int | None = Field(default=None, ge=0)
+    overtime_pay_minor: int | None = Field(default=None, ge=0)
+    crm_commission_minor: int | None = Field(default=None, ge=0)
+    tax_pph21_minor: int | None = Field(default=None, ge=0)
+    bpjs_deduction_minor: int | None = Field(default=None, ge=0)
+    absent_deduction_minor: int | None = Field(default=None, ge=0)
+    gross_salary_minor: int | None = Field(default=None, ge=0)
+    deductions_minor: int | None = Field(default=None, ge=0)
+    bank_name: str | None = None
+    bank_account: str | None = None
 
 
 class PayrollAccrualRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    payroll_run_id: str = Field(min_length=1)
+    payroll_run_id: str | None = None
+    run_id: str | None = None
+    batch_code: str | None = None
     period: str = Field(pattern=r"^\d{4}-\d{2}$")
-    total_minor: int = Field(gt=0)
+    total_minor: int | None = Field(default=None, gt=0)
+    total_net_minor: int | None = Field(default=None, gt=0)
+    total_gross_minor: int | None = Field(default=None, ge=0)
+    total_deductions_minor: int | None = Field(default=None, ge=0)
+    total_employees: int | None = Field(default=None, ge=0)
     lines: list[PayrollLine] = Field(min_length=1)
     currency: str = "IDR"
+
+
+def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
+    run_ids = {
+        value
+        for value in (body.payroll_run_id, body.run_id, body.batch_code)
+        if value
+    }
+    if len(run_ids) != 1:
+        raise ApiError(400, "PAYROLL_RUN_INVALID", "payroll_run_id/run_id/batch_code harus sama dan terisi")
+    totals = {
+        value
+        for value in (body.total_minor, body.total_net_minor)
+        if value is not None
+    }
+    if len(totals) != 1:
+        raise ApiError(400, "PAYROLL_TOTAL_INVALID", "total_minor/total_net_minor harus sama dan terisi")
+
+    aggregated: dict[str, dict[str, int]] = {}
+    for line in body.lines:
+        amounts = {
+            value
+            for value in (line.amount_minor, line.net_salary_minor)
+            if value is not None
+        }
+        if len(amounts) != 1:
+            raise ApiError(400, "PAYROLL_LINE_INVALID", "setiap baris butuh amount_minor atau net_salary_minor")
+        net = amounts.pop()
+        tax = line.tax_pph21_minor or 0
+        bpjs = line.bpjs_deduction_minor or 0
+        other = line.absent_deduction_minor or 0
+        if other:
+            raise ApiError(
+                400,
+                "PAYROLL_DEDUCTION_UNSUPPORTED",
+                "absent_deduction_minor belum punya akun jurnal",
+            )
+        gross = line.gross_salary_minor
+        if gross is None:
+            gross = net + tax + bpjs
+        if gross != net + tax + bpjs:
+            raise ApiError(
+                400,
+                "PAYROLL_COMPONENT_MISMATCH",
+                "gross_salary_minor harus sama dengan net + PPh 21 + BPJS",
+            )
+        item = aggregated.setdefault(
+            line.cost_center,
+            {"amount_minor": 0, "gross_minor": 0, "pph21_minor": 0, "bpjs_minor": 0},
+        )
+        item["amount_minor"] += net
+        item["gross_minor"] += gross
+        item["pph21_minor"] += tax
+        item["bpjs_minor"] += bpjs
+
+    total = totals.pop()
+    net_total = sum(item["amount_minor"] for item in aggregated.values())
+    gross_total = sum(item["gross_minor"] for item in aggregated.values())
+    pph21_total = sum(item["pph21_minor"] for item in aggregated.values())
+    bpjs_total = sum(item["bpjs_minor"] for item in aggregated.values())
+    if total != net_total:
+        raise ApiError(
+            422,
+            "PAYROLL_TOTAL_MISMATCH",
+            f"Jumlah baris {net_total} != total {total}",
+        )
+    if body.total_gross_minor is not None and body.total_gross_minor != gross_total:
+        raise ApiError(
+            400,
+            "PAYROLL_GROSS_MISMATCH",
+            f"Total gross {gross_total} != {body.total_gross_minor}",
+        )
+    if (
+        body.total_deductions_minor is not None
+        and body.total_deductions_minor != pph21_total + bpjs_total
+    ):
+        raise ApiError(
+            400,
+            "PAYROLL_DEDUCTION_MISMATCH",
+            f"Total potongan {pph21_total + bpjs_total} != {body.total_deductions_minor}",
+        )
+
+    payload = {
+        "payroll_run_id": run_ids.pop(),
+        "period": body.period,
+        "total_minor": net_total,
+        "gross_minor": gross_total,
+        "pph21_minor": pph21_total,
+        "bpjs_minor": bpjs_total,
+        "lines": [
+            {"cost_center": cost_center, **item}
+            for cost_center, item in aggregated.items()
+        ],
+        "currency": body.currency,
+    }
+    return payload, json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
 @router.post("/v1/payroll-accruals", status_code=201, responses=WRITE_ERRORS)
@@ -254,7 +373,7 @@ def create_payroll_accrual(
     client: Client = Depends(require_scope("payroll:write")),
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
-    payload, payload_hash = _payload(body)
+    payload, payload_hash = _payroll_payload(body)
     return _respond(
         repository.post_payroll_accrual(
             payload=payload,

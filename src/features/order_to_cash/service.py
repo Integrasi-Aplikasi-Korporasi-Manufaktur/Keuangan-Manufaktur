@@ -19,6 +19,15 @@ def ppn_minor(amount_minor: int) -> int:
     return amount_minor * 11 // 100
 
 
+def discount_percent(quantity: int) -> int:
+    """Tier diskon simulasi; persen bulat, tidak bertumpuk."""
+    if quantity >= 500:
+        return 10
+    if quantity >= 100:
+        return 5
+    return 0
+
+
 def invoice_totals(line_amounts: list[int]) -> dict[str, int]:
     subtotal = sum(line_amounts)
     tax = ppn_minor(subtotal)

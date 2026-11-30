@@ -18,9 +18,10 @@ from features.order_to_cash.repository import (
     post_invoice,
     post_payment,
 )
-from features.order_to_cash.service import credit_decision, invoice_totals
+from features.order_to_cash.service import credit_decision, discount_percent, invoice_totals
 from shared.auth import Client, require_scope
 from shared import idempotency
+from shared.errors import ApiError
 
 router = APIRouter()
 
@@ -108,6 +109,38 @@ class CustomerAdvanceRequest(BaseModel):
     customer_id: str = Field(min_length=1)
     received_on: date
     amount_minor: int = Field(gt=0)
+
+
+class DiscountItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product_id: str = Field(min_length=1)
+    quantity: int = Field(gt=0)
+    unit_price_minor: int = Field(ge=0)
+
+
+class DiscountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str = Field(min_length=1)
+    customer_type: str = Field(min_length=1)
+    items: list[DiscountItem] = Field(min_length=1)
+
+
+@router.post("/v1/discounts/calculate", responses={400: {"description": "Payload atau product_id duplikat"}})
+def calculate_discounts(
+    body: DiscountRequest,
+    client: Client = Depends(require_scope("ar:write")),
+) -> dict[str, object]:
+    product_ids = [item.product_id for item in body.items]
+    if len(product_ids) != len(set(product_ids)):
+        raise ApiError(400, "DUPLICATE_PRODUCT", "product_id tidak boleh duplikat")
+    return {
+        "items": [
+            {"product_id": item.product_id, "discount_percent": discount_percent(item.quantity)}
+            for item in body.items
+        ]
+    }
 
 
 @router.post("/v1/credit-checks")

@@ -66,26 +66,44 @@ def issue_token(client_id: str, client_secret: str) -> dict[str, object]:
     }
 
 
-def _bearer(request: Request) -> Client:
-    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise ApiError(401, "UNAUTHORIZED", "Bearer token diperlukan")
-    with engine.connect() as connection:
-        row = connection.execute(
-            text(
-                "SELECT c.client_id, c.scopes FROM api_tokens t"
-                " JOIN api_clients c ON c.client_id = t.client_id"
-                " WHERE t.token_hash = :hash AND t.expires_at > now()"
-            ),
-            {"hash": _token_hash(token)},
-        ).first()
-    if row is None:
-        raise ApiError(401, "UNAUTHORIZED", "Token tidak dikenal atau kedaluwarsa")
-    return Client(row.client_id, frozenset(row.scopes.split(",")))
+def _client(request: Request) -> Client:
+    authorization = request.headers.get("Authorization", "")
+    if authorization:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            raise ApiError(401, "UNAUTHORIZED", "Bearer token tidak valid")
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT c.client_id, c.scopes FROM api_tokens t"
+                    " JOIN api_clients c ON c.client_id = t.client_id"
+                    " WHERE t.token_hash = :hash AND t.expires_at > now()"
+                ),
+                {"hash": _token_hash(token)},
+            ).first()
+        if row is None:
+            raise ApiError(401, "UNAUTHORIZED", "Token tidak dikenal atau kedaluwarsa")
+        return Client(row.client_id, frozenset(row.scopes.split(",")))
+
+    api_key = request.headers.get("X-API-Key")
+    if api_key:
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT name, scopes FROM api_keys"
+                    " WHERE key_hash = :hash AND active"
+                ),
+                {"hash": _token_hash(api_key)},
+            ).first()
+        if row is None:
+            raise ApiError(401, "UNAUTHORIZED", "API key tidak dikenal atau nonaktif")
+        return Client(f"api-key:{row.name}", frozenset(row.scopes.split(",")))
+
+    raise ApiError(401, "UNAUTHORIZED", "Bearer token atau X-API-Key diperlukan")
 
 
 def require_scope(scope: str):
-    def dependency(client: Client = Depends(_bearer)) -> Client:
+    def dependency(client: Client = Depends(_client)) -> Client:
         if scope not in client.scopes:
             raise ApiError(403, "FORBIDDEN", f"Token tidak punya scope {scope}")
         return client
@@ -94,7 +112,7 @@ def require_scope(scope: str):
 
 
 def require_any_scope(*scopes: str):
-    def dependency(client: Client = Depends(_bearer)) -> Client:
+    def dependency(client: Client = Depends(_client)) -> Client:
         if not client.scopes.intersection(scopes):
             raise ApiError(403, "FORBIDDEN", f"Token tidak punya scope {', '.join(scopes)}")
         return client

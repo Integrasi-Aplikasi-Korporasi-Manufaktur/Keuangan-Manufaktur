@@ -45,7 +45,7 @@ Perusahaan yang dipakai: **PT Panata Jaya Mandiri** (komponen otomotif, anak usa
 - Uang selalu `integer` dalam satuan minor (rupiah tanpa desimal → `amount_minor`) plus field `currency` (`IDR`). Jangan pakai float untuk uang.
 - Waktu ISO-8601 UTC. Header `X-Request-ID` diteruskan ke modul lain dan dicatat di audit log.
 - Error selalu satu bentuk: `{"error": {"code": "...", "message": "...", "request_id": "..."}}`. `400` payload salah, `401`/`403` auth, `404` entitas tidak ada, `409` konflik/idempotensi, `422` aturan bisnis gagal.
-- Auth antar-modul: `Authorization: Bearer <token>`; kredensial demo, jangan bikin klaim siap produksi.
+- Auth antar-modul: `Authorization: Bearer <token>` atau `X-API-Key`; kredensial demo, jangan bikin klaim siap produksi. API key disimpan sebagai hash di `api_keys`, dibuat dengan `scripts/manage_api_key.py`, dan memakai scope yang sama dengan token.
 - Semua perubahan saldo/status uang masuk **audit log append-only** (who, what, before, after, request id). Audit log tidak boleh menyimpan token.
 - Kepemilikan data dan urutan persistensi ada di ADR `0007`: milik Keuangan, cermin mitra, turunan. Laporan turunan tidak disimpan.
 
@@ -77,14 +77,37 @@ Aplikasi berjalan sebagai satu runtime: PostgreSQL 18 + FastAPI (SQLAlchemy 2.0,
 - PostgreSQL 18 via Docker Compose; data di volume `pgdata`. Port database tidak dipublish pada `compose.yaml`; overlay `compose.host.yaml` hanya membuka loopback untuk backend host.
 - FastAPI + SQLAlchemy 2.0 + Alembic. Skema hanya lewat `migrations/versions/`; tidak ada `shared/migrate.py` atau migrasi `.up.sql`/`.down.sql`.
 - Vue 3 + Vite + TypeScript di `web/`; `web/dist/` disajikan FastAPI, tanpa CORS.
-- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint. Klien demo: `crm-kel7`, `scm-kel8`, `hrm-kel12`, `fin-demo`, `fin-checker`; secret `demo`; semua punya `dashboard:read`, masing-masing ditambah `ar:write`/`ap:write`/`payroll:write`, dan `fin-demo`/`fin-checker` memegang `internal:write`.
+- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint. Klien demo: `crm-kel7`, `scm-kel8`, `hrm-kel12`, `fin-demo`, `fin-checker`; secret `demo`; semua punya `dashboard:read`, masing-masing ditambah `ar:write`/`ap:write`/`payroll:write`, dan `fin-demo`/`fin-checker` memegang `internal:write`. API key masuk memakai hash SHA-256 di `api_keys` dengan scope yang sama.
 - Kontrak tetap `../proposal-divisi/API-CONTRACT.md`; OpenAPI FastAPI dijaga `tests/test_openapi_contract.py`.
 - Demo LAN dan callback base dari environment; runbook di `docs/deploy-lan.md`. Tunnel internet di luar scope.
 
 ### Kondisi sekarang
 
-Repo memuat aplikasi FastAPI dengan router per fitur: `features/order_to_cash` (invoice, kredit, DP, credit note, payment), `features/budget`, `features/ledger` (period close, laporan), `features/vendor_payroll` (PO/GR, vendor bill, konsumsi, produksi, debit note, payroll), dan `features/dashboard` (read model PostgreSQL). `app/main.py` merakit router, `/healthz`, `/oauth/token`, dan SPA; `shared/` berisi auth, database, error, idempotency, jurnal, dan guard periode. Dashboard Vue dibangun ke `web/dist/` dan disajikan API pada origin yang sama. `examples/api_demo.py` adalah demo HTTP terhadap API berjalan.
-Migrasi database hanya lewat revisi Alembic di `migrations/versions/`, dijalankan dengan `uv run alembic upgrade head` atau `make migrate`. File revisi yang sudah dipakai tidak diedit; perubahan lanjut dibuat sebagai revisi baru (`uv run alembic revision -m "..."`). DDL manual di luar Alembic dilarang, dan modul fitur tidak boleh membuat atau mengubah tabel saat runtime. Skema dan data seed berada di revisi terpisah. Rollback memakai revisi `.down` Alembic atau migrasi maju baru; tidak ada runner SQLite atau tabel `schema_migrations` manual.
+Repo memuat aplikasi FastAPI dengan router per fitur: `features/order_to_cash` (invoice, kredit, DP otomatis, credit note, payment, diskon, remitansi PPh/BPJS), `features/budget` (anggaran per cost center dan periode), `features/ledger` (period close, laporan, jurnal read-only), `features/vendor_payroll` (PO/GR, vendor bill, konsumsi, produksi, debit note, payroll gross/PPh/BPJS), dan `features/dashboard` (read model PostgreSQL). `app/main.py` merakit router, `/healthz`, `/oauth/token`, dan SPA; `shared/` berisi auth, database, error, idempotency, jurnal, dan guard periode. Dashboard Vue dibangun ke `web/dist/` dan disajikan API pada origin yang sama. Dashboard menampilkan laba, persamaan neraca, kas/piutang/utang/anggaran/payroll/periode, aging piutang, utang vendor, pembayaran menunggu, jurnal, dan audit. `examples/api_demo.py` adalah demo HTTP terhadap API berjalan. Bahasa visual dashboard dikunci di `web/DESIGN.md` dan [ADR 0008](docs/adr/0008-bahasa-visual-dashboard.md): rail putih, palet vivid korporat, IBM Plex Sans self-host, tema terang saja, tanpa Tailwind/shadcn-vue.
+Migrasi database hanya lewat revisi Alembic di `migrations/versions/`, dijalankan dengan `uv run alembic upgrade head` atau `make migrate`. File revisi yang sudah dipakai tidak diedit; perubahan lanjut dibuat sebagai revisi baru (`uv run alembic revision -m "..."`). DDL manual di luar Alembic dilarang, dan modul fitur tidak boleh membuat atau mengubah tabel saat runtime. Skema dan data seed berada di revisi terpisah; `0009_demo_seed` mengisi transaksi demo 2026-11 agar dashboard tidak kosong, `0010_budget_periods` menambahkan periode anggaran, `0011_invoice_advances` menambahkan `advance_applied_minor`, `0012_payroll_deductions` memisahkan gross/PPh/BPJS dan remitansi, `0013_api_keys` menambahkan API key masuk, dan `0014_callback_method` menambahkan kolom `method` pada antrean callback untuk PATCH status sales order. Rollback memakai revisi `.down` Alembic atau migrasi maju baru; tidak ada runner SQLite atau tabel `schema_migrations` manual.
+
+### Repositori mitra dan kontrak aktual
+
+Organisasi GitHub: `Integrasi-Aplikasi-Korporasi-Manufaktur` (publik). Per 2026-11-30 repo yang ada:
+
+|Repo|Branch|Isi|Catatan|
+|---|---|---|---|
+|`Keuangan-Manufaktur`|`main`|repo ini|FastAPI + PostgreSQL + Vue|
+|`CRM-Manufaktur`|`main`|CRM|FastAPI + SQLite; README v1.3, kode acuan Keuangan `8e4e682`|
+|`HRM-Manufaktur`|`main`|HRM|FastAPI + SQLite; live Railway; `docs/KONTRAK_API_HRM.md`|
+|`proposal-divisi`|`main`|kontrak empat divisi|`API-CONTRACT.md` dan matriks endpoint|
+|SCM|belum ada|SCM|hanya proposal; jangan menganggap kode SCM sudah ada|
+
+Kontrak mitra yang sudah dibaca dari kode, bukan hanya proposal:
+
+- CRM `app/services/finance_client.py` memanggil `POST /v1/discounts/calculate` bila `FINANCE_DISCOUNT_PATH` diisi. Body: `customer_id`, `customer_type`, `items[{product_id, quantity, unit_price_minor}]`. Balasan: `items[{product_id, discount_percent}]`, persen bulat 0-100. Endpoint ini sudah ada di Keuangan.
+- CRM menghitung DP 30% dari total sebelum PPN untuk pelanggan baru atau pesanan di atas Rp50.000.000, lalu memanggil `POST /v1/customer-advances`. Keuangan memotong DP otomatis saat invoice, atau langsung saat DP datang setelah invoice masih terbuka.
+- Callback CRM `POST /api/v1/external/invoices/{invoice_no}/payment-callback` membawa `sales_order_id`, `status`, `paid_minor`, `outstanding_minor`. Keuangan mengirim `X-API-Key` dari `CRM_API_KEY`; key demo ada di `.env.example`, key asli diisi di `.env`. Saat invoice mencapai `PAID`, Keuangan juga mengantrekan `PATCH /sales-orders/{sales_order_id}/status` dengan body `{"status":"COMPLETED"}` dan key `sales-order-status:{sales_order_id}`; `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` agar CRM mengenalinya sebagai modul `FINANCE`.
+- HRM `POST /v1/budget-reservations` mengirim field tambahan (`request_code`, `department_code`, `amount_minor`, `requester_system`, `position_title`, `reason`). Model Keuangan menerima field itu dan memvalidasi `request_code` serta `amount_minor`.
+- HRM `POST /v1/payroll-accruals` mengirim `run_id`, `batch_code`, `total_gross_minor`, `total_deductions_minor`, `total_net_minor`, dan baris per karyawan. Keuangan menerima payload lama dan payload HRM; baris HRM diagregasi per cost center, jurnal memakai gross, dan PPh 21/BPJS menjadi utang sampai diremitansi lewat payment maker-checker.
+- HRM memanggil `GET /v1/budgets/{cost_center}/remaining?period=YYYY-MM`; Keuangan memakai anggaran per `(cost_center, period)`. HRM membaca `payment_status` dari `GET /v1/payroll-accruals/{run_id}`; field itu sudah ada.
+- Callback Keuangan ke HRM memakai Bearer OAuth client `kel2_keuangan`; payload memuat `payment_status`, `finance_ref`, `amount_minor`, `currency`, dan `note`.
+- SCM belum punya repo. Path dan payload SCM di `API-CONTRACT.md` masih proposal, bukan kode yang bisa diverifikasi. Callback SCM memakai Bearer dari `SCM_API_KEY` bila diisi.
 
 ### Struktur proyek
 
