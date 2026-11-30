@@ -61,16 +61,32 @@ def reserve(
     period: str,
     amount_minor: int,
     auto_approval_minor: int,
+    reuse: bool = False,
 ) -> dict[str, object]:
     existing = connection.execute(
         text(
-            "SELECT id FROM budget_reservations WHERE kind = :kind"
-            " AND external_ref = :external_ref"
+            "SELECT id, amount_minor, status, released_at FROM budget_reservations"
+            " WHERE kind = :kind AND external_ref = :external_ref"
         ),
         {"kind": kind, "external_ref": external_ref},
     ).first()
     if existing is not None:
-        raise ApiError(409, "RESERVATION_EXISTS", f"Reservasi {external_ref} sudah ada")
+        if not reuse or existing.released_at is not None:
+            raise ApiError(409, "RESERVATION_EXISTS", f"Reservasi {external_ref} sudah ada")
+        if int(existing.amount_minor) != amount_minor:
+            raise ApiError(
+                409,
+                "RESERVATION_AMOUNT_MISMATCH",
+                f"Reservasi {external_ref} bernilai {existing.amount_minor},"
+                f" permintaan {amount_minor}",
+            )
+        current = remaining(connection, cost_center, period)
+        return {
+            "reservation_id": existing.id,
+            "status": existing.status,
+            "amount_minor": int(existing.amount_minor),
+            "remaining_minor": int(current) if current is not None else 0,
+        }
     current = remaining(connection, cost_center, period)
     if current is None:
         if cost_center_exists(connection, cost_center):

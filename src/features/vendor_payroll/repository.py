@@ -58,6 +58,7 @@ def post_purchase_order(
             period=payload["period"],
             amount_minor=total,
             auto_approval_minor=250_000_000,
+            reuse=True,
         )
         response = {
             "po_code": po_code,

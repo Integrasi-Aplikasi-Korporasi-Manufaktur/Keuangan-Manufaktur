@@ -195,3 +195,73 @@ def test_reservation_survives_engine_restart() -> None:
 
     assert remaining().json()["remaining_minor"] == 290_000_000
     assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+PO_ITEM = [{"item_code": "BRG-A", "qty": 1000, "unit_price_minor": 100_000}]
+
+
+def material_reservation(po_code: str = "PO-REUSE", amount_minor: int = 100_000_000, key: str | None = None):
+    return client.post(
+        "/v1/material-budget-reservations",
+        json={
+            "po_code": po_code,
+            "cost_center": "PRD-01",
+            "period": "2026-11",
+            "amount_minor": amount_minor,
+            "currency": "IDR",
+        },
+        headers={
+            **bearer("scm-kel8"),
+            "Idempotency-Key": key or f"material-budget:{po_code}",
+        },
+    )
+
+
+def purchase_order(po_code: str = "PO-REUSE", key: str | None = None):
+    return client.post(
+        "/v1/purchase-orders",
+        json={
+            "po_code": po_code,
+            "supplier_code": "SUP-001",
+            "cost_center": "PRD-01",
+            "period": "2026-11",
+            "items": PO_ITEM,
+            "currency": "IDR",
+        },
+        headers={
+            **bearer("scm-kel8"),
+            "Idempotency-Key": key or f"purchase-order:{po_code}",
+        },
+    )
+
+
+def test_purchase_order_reuses_material_reservation() -> None:
+    reserved = material_reservation()
+    created = purchase_order()
+
+    assert reserved.status_code == 201, reserved.text
+    assert created.status_code == 201, created.text
+    assert created.json()["budget_reservation_id"] == reserved.json()["reservation_id"]
+    assert created.json()["remaining_minor"] == 100_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+    assert scalar("SELECT amount_minor FROM budget_reservations") == 100_000_000
+
+
+def test_material_reservation_reuses_purchase_order_reservation() -> None:
+    created = purchase_order()
+    reserved = material_reservation()
+
+    assert created.status_code == 201, created.text
+    assert reserved.status_code == 201, reserved.text
+    assert reserved.json()["reservation_id"] == created.json()["budget_reservation_id"]
+    assert reserved.json()["remaining_minor"] == 100_000_000
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1
+
+
+def test_material_reservation_amount_mismatch_is_conflict() -> None:
+    assert material_reservation(amount_minor=90_000_000).status_code == 201
+    created = purchase_order()
+
+    assert created.status_code == 409
+    assert created.json()["error"]["code"] == "RESERVATION_AMOUNT_MISMATCH"
+    assert scalar("SELECT count(*) FROM budget_reservations") == 1

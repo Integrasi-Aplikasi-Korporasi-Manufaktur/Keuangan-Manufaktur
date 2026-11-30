@@ -70,7 +70,15 @@ def _period(value: str | None) -> str | None:
     return value
 
 
-def _post(request: Request, key: str | None, payload: dict, hash_payload: dict, actor: str):
+def _post(
+    request: Request,
+    key: str | None,
+    payload: dict,
+    hash_payload: dict,
+    actor: str,
+    *,
+    reuse: bool = False,
+):
     key = idempotency.require_key(key)
     payload_hash = json.dumps(hash_payload, sort_keys=True, separators=(",", ":"))
     with engine.begin() as connection:
@@ -85,6 +93,7 @@ def _post(request: Request, key: str | None, payload: dict, hash_payload: dict, 
             period=payload["period"],
             amount_minor=payload["amount_minor"],
             auto_approval_minor=payload["auto_approval_minor"],
+            reuse=reuse,
         )
         response = {
             "reservation_id": result["reservation_id"],
@@ -159,6 +168,7 @@ def create_material_budget_reservation(
         },
         body.model_dump(mode="json"),
         client.client_id,
+        reuse=True,
     )
 
 
