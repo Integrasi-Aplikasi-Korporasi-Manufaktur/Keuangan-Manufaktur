@@ -64,6 +64,7 @@ services:
       - ./migrations:/app/migrations
       - ./alembic.ini:/app/alembic.ini:ro
       - ./tests:/app/tests
+      - ./scripts:/app/scripts
     command:
       - sh
       - -c

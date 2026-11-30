@@ -31,7 +31,8 @@ def clean_tables() -> None:
                 "TRUNCATE payroll_accrual_lines, payroll_accruals, vendor_debit_notes, production_costs,"
                 " material_consumptions, vendor_bills, budget_reservations, callback_attempts,"
                 " payments, period_closes, credit_notes, customer_advances, idempotency_keys,"
-                " invoice_items, invoices, journal_lines, journal_entries, audit_events, api_tokens"
+                " invoice_items, invoices, journal_lines, journal_entries, audit_events,"
+                " api_keys, api_tokens"
                 " RESTART IDENTITY CASCADE"
             )
         )

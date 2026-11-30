@@ -20,6 +20,7 @@ COPY src ./src
 COPY migrations ./migrations
 COPY alembic.ini ./
 COPY tests ./tests
+COPY scripts ./scripts
 RUN uv sync --frozen
 COPY --from=web /web/dist ./web/dist
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
@@ -28,6 +29,7 @@ FROM base AS runtime
 COPY src ./src
 COPY migrations ./migrations
 COPY alembic.ini ./
+COPY scripts ./scripts
 RUN uv sync --frozen --no-dev \
     && groupadd -g 1000 app \
     && useradd -u 1000 -g app -M app

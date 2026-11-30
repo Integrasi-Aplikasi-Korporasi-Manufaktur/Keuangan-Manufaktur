@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -39,6 +41,42 @@ def test_wrong_secret_and_unknown_client_are_401() -> None:
 
 def test_dashboard_requires_token() -> None:
     response = client.get("/v1/dashboard")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_api_key_authenticates_and_checks_scope() -> None:
+    key = "kunci-keuangan-demo"
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO api_keys (name, key_hash, scopes)"
+                " VALUES ('keuangan', :hash, 'dashboard:read')"
+            ),
+            {"hash": hashlib.sha256(key.encode()).hexdigest()},
+        )
+
+    response = client.get("/v1/dashboard", headers={"X-API-Key": key})
+    forbidden = client.post(
+        "/v1/invoices",
+        headers={"X-API-Key": key, "Idempotency-Key": "invoice:API-KEY"},
+        json={
+            "sales_order_id": "SO-API-KEY",
+            "customer_id": "CUST-01",
+            "invoice_date": "2026-11-29",
+            "term_days": 30,
+            "items": [{"description": "Bracket", "quantity": 1, "unit_price_minor": 1}],
+        },
+    )
+
+    assert response.status_code == 200
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_unknown_api_key_is_401() -> None:
+    response = client.get("/v1/dashboard", headers={"X-API-Key": "tidak-ada"})
+
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
 
