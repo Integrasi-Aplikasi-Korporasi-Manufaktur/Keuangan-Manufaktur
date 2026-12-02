@@ -200,6 +200,22 @@ def test_payroll_total_mismatch_writes_nothing() -> None:
     assert scalar("SELECT count(*) FROM budget_reservations WHERE released_at IS NOT NULL") == 0
 
 
+def test_payroll_rejects_non_idr_currency() -> None:
+    response = payroll(
+        body={
+            "payroll_run_id": "RUN-USD",
+            "period": "2026-11",
+            "total_minor": TOTAL,
+            "lines": [{"cost_center": "WH-01", "amount_minor": TOTAL}],
+            "currency": "USD",
+        },
+        key="payroll-accrual:RUN-USD:2026-11",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "PAYLOAD_INVALID"
+
+
 def test_payroll_replay_and_duplicate() -> None:
     reserve_budget()
     first = payroll()
@@ -257,7 +273,7 @@ def test_payroll_payment_and_hrm_callback(hrm) -> None:
 
     assert len(hrm.requests) == 1
     assert hrm.requests[0]["path"] == "/api/v1/external/payroll/RUN-1/payment-callback"
-    assert hrm.requests[0]["headers"]["Idempotency-Key"] == "payroll-accrual:RUN-1:2026-11"
+    assert hrm.requests[0]["headers"]["Idempotency-Key"] == f"payroll-payment:{payment.json()['payment_id']}"
     assert hrm.requests[0]["headers"]["Authorization"] == "Bearer hrm-token"
     assert hrm.requests[0]["body"]["payment_status"] == "PAID"
     assert hrm.requests[0]["body"]["finance_ref"] == "FIN-RUN-1"

@@ -199,7 +199,10 @@ def budget_remaining(
     return response
 
 
-@router.get("/v1/reports/budget")
+@router.get(
+    "/v1/reports/budget",
+    responses={400: {"description": "Periode harus format YYYY-MM"}},
+)
 def budget_report(
     period: str | None = Query(default=None),
     client: Client = Depends(require_any_scope("payroll:write", "ap:write")),

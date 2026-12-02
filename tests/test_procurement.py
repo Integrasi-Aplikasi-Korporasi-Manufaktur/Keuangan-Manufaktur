@@ -172,7 +172,7 @@ def test_vendor_bill_match_journal_callback_and_budget_release(scm) -> None:
     assert scalar("SELECT count(*) FROM budget_reservations WHERE released_at IS NOT NULL") == 1
     assert len(scm.requests) == 1
     assert scm.requests[0]["path"] == "/api/v1/external/vendor-bills/INV-SUP-1/status"
-    assert scm.requests[0]["headers"]["Idempotency-Key"] == "vendor-bill:INV-SUP-1"
+    assert scm.requests[0]["headers"]["Idempotency-Key"] == "vendor-bill:INV-SUP-1:created"
     assert scm.requests[0]["body"]["status"] == "UNPAID"
 
 
@@ -210,6 +210,24 @@ def test_vendor_bill_mismatch_and_consignment_rejected() -> None:
     assert mismatch.json()["error"]["code"] == "THREE_WAY_MATCH_FAILED"
     assert consignment.status_code == 422
     assert consignment.json()["error"]["code"] == "CONSIGNMENT_REQUIRES_CONSUMPTION"
+
+
+def test_vendor_bill_rejects_non_idr_currency() -> None:
+    response = post(
+        "/v1/vendor-bills",
+        {
+            "supplier_invoice_no": "INV-USD",
+            "po_code": "PO-USD",
+            "gr_code": "GR-USD",
+            "bill_date": "2026-11-20",
+            "items": ITEMS,
+            "currency": "USD",
+        },
+        "vendor-bill:INV-USD",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "PAYLOAD_INVALID"
 
 
 def test_material_consumption_posts_hpp_and_releases_budget() -> None:
@@ -387,7 +405,7 @@ def test_vendor_bill_payment_callback_paid(scm) -> None:
     assert approved.json()["reference_status"] == "PAID"
     assert scalar("SELECT status FROM vendor_bills") == "PAID"
     assert [r["body"]["status"] for r in scm.requests] == ["UNPAID", "PAID"]
-    assert scm.requests[1]["headers"]["Idempotency-Key"] == "vendor-bill:INV-PAY"
+    assert scm.requests[1]["headers"]["Idempotency-Key"] == f"vendor-bill:INV-PAY:payment:{payment.json()['payment_id']}"
     with engine.connect() as connection:
         lines = connection.execute(
             text(

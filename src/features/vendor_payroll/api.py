@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from features.vendor_payroll import repository
 from shared import idempotency
@@ -36,8 +36,18 @@ class Item(BaseModel):
     unit_price_minor: int = Field(ge=0)
 
 
-class PurchaseOrderRequest(BaseModel):
+class IdrRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("currency", check_fields=False)
+    @classmethod
+    def _idr_currency(cls, value: str) -> str:
+        if value != "IDR":
+            raise ValueError("currency harus IDR")
+        return value
+
+
+class PurchaseOrderRequest(IdrRequest):
 
     po_code: str = Field(min_length=1)
     supplier_code: str = Field(min_length=1)
@@ -47,8 +57,7 @@ class PurchaseOrderRequest(BaseModel):
     currency: str = "IDR"
 
 
-class GoodsReceiptRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class GoodsReceiptRequest(IdrRequest):
 
     gr_code: str = Field(min_length=1)
     po_code: str = Field(min_length=1)
@@ -57,8 +66,7 @@ class GoodsReceiptRequest(BaseModel):
     currency: str = "IDR"
 
 
-class VendorBillRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class VendorBillRequest(IdrRequest):
 
     supplier_invoice_no: str = Field(min_length=1)
     po_code: str = Field(min_length=1)
@@ -68,8 +76,7 @@ class VendorBillRequest(BaseModel):
     currency: str = "IDR"
 
 
-class MaterialConsumptionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class MaterialConsumptionRequest(IdrRequest):
 
     consumption_id: str = Field(min_length=1)
     po_code: str = Field(min_length=1)
@@ -81,8 +88,7 @@ class MaterialConsumptionRequest(BaseModel):
     currency: str = "IDR"
 
 
-class ProductionCostRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ProductionCostRequest(IdrRequest):
 
     order_code: str = Field(min_length=1)
     amount_minor: int = Field(gt=0)
@@ -90,13 +96,13 @@ class ProductionCostRequest(BaseModel):
     currency: str = "IDR"
 
 
-class VendorDebitNoteRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class VendorDebitNoteRequest(IdrRequest):
 
     complaint_id: str = Field(min_length=1)
     supplier_code: str = Field(min_length=1)
     lot_no: str = Field(min_length=1)
     issued_on: date
+    currency: str = "IDR"
 
 
 def _payload(body: BaseModel) -> tuple[dict, str]:
@@ -109,7 +115,7 @@ def _respond(result: tuple[int, dict]) -> JSONResponse:
     return JSONResponse(status_code=status, content=response)
 
 
-@router.post("/v1/purchase-orders", status_code=201, responses=WRITE_ERRORS)
+@router.post("/v1/purchase-orders", status_code=201, responses=LINKED_ERRORS)
 def create_purchase_order(
     body: PurchaseOrderRequest,
     request: Request,
@@ -253,8 +259,7 @@ class PayrollLine(BaseModel):
     bank_account: str | None = None
 
 
-class PayrollAccrualRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class PayrollAccrualRequest(IdrRequest):
 
     payroll_run_id: str | None = None
     run_id: str | None = None
@@ -277,24 +282,30 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
     }
     if len(run_ids) != 1:
         raise ApiError(400, "PAYROLL_RUN_INVALID", "payroll_run_id/run_id/batch_code harus sama dan terisi")
-    totals = {
+    totals = [
         value
         for value in (body.total_minor, body.total_net_minor)
         if value is not None
-    }
-    if len(totals) != 1:
-        raise ApiError(400, "PAYROLL_TOTAL_INVALID", "total_minor/total_net_minor harus sama dan terisi")
+    ]
+    if not totals:
+        raise ApiError(400, "PAYROLL_TOTAL_INVALID", "total_minor/total_net_minor harus terisi")
+    if len(set(totals)) > 1:
+        raise ApiError(400, "PAYROLL_TOTAL_INVALID", "total_minor dan total_net_minor harus sama bila keduanya dikirim")
 
     aggregated: dict[str, dict[str, int]] = {}
     for line in body.lines:
-        amounts = {
+        amounts = [
             value
             for value in (line.amount_minor, line.net_salary_minor)
             if value is not None
-        }
-        if len(amounts) != 1:
+        ]
+        if not amounts:
             raise ApiError(400, "PAYROLL_LINE_INVALID", "setiap baris butuh amount_minor atau net_salary_minor")
-        net = amounts.pop()
+        if len(set(amounts)) > 1:
+            raise ApiError(400, "PAYROLL_LINE_INVALID", "amount_minor dan net_salary_minor harus sama bila keduanya diisi")
+        net = amounts[0]
+        if net <= 0:
+            raise ApiError(400, "PAYROLL_LINE_INVALID", "net_salary_minor/amount_minor harus > 0")
         tax = line.tax_pph21_minor or 0
         bpjs = line.bpjs_deduction_minor or 0
         other = line.absent_deduction_minor or 0
@@ -322,7 +333,7 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
         item["pph21_minor"] += tax
         item["bpjs_minor"] += bpjs
 
-    total = totals.pop()
+    total = totals[0]
     net_total = sum(item["amount_minor"] for item in aggregated.values())
     gross_total = sum(item["gross_minor"] for item in aggregated.values())
     pph21_total = sum(item["pph21_minor"] for item in aggregated.values())
@@ -362,7 +373,9 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
         ],
         "currency": body.currency,
     }
-    return payload, json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return payload, json.dumps(
+        body.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+    )
 
 
 @router.post("/v1/payroll-accruals", status_code=201, responses=WRITE_ERRORS)
