@@ -211,7 +211,7 @@ def _insert_vendor_bill(
                 "payable_minor": payable,
                 "currency": "IDR",
             },
-            key=f"vendor-bill:{bill_no}",
+            key=f"vendor-bill:{bill_no}:created",
             request_id=request_id,
         )
         _audit(connection, actor, f"vendor-bill.post {bill_no}", response, request_id)

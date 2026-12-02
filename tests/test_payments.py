@@ -137,7 +137,7 @@ def test_full_payment_approval_posts_journal_and_callback(crm) -> None:
     callback = crm.requests[0]
     assert callback["method"] == "POST"
     assert callback["path"] == "/api/v1/external/invoices/INV-SO-PAY-1/payment-callback"
-    assert callback["headers"]["Idempotency-Key"] == "invoice:SO-PAY-1"
+    assert callback["headers"]["Idempotency-Key"] == f"invoice:SO-PAY-1:payment:{payment['payment_id']}"
     assert callback["body"]["status"] == "PAID"
     assert callback["body"]["paid_minor"] == invoice["total_minor"]
     assert callback["body"]["outstanding_minor"] == 0
@@ -236,7 +236,7 @@ def test_failed_callback_is_retried_with_same_key(crm) -> None:
     assert scalar("SELECT attempts FROM callback_attempts ORDER BY id LIMIT 1") == 2
     assert len(crm.requests) == 4
     assert {request["headers"]["Idempotency-Key"] for request in crm.requests} == {
-        "invoice:SO-PAY-1",
+        f"invoice:SO-PAY-1:payment:{payment['payment_id']}",
         "sales-order-status:SO-PAY-1",
     }
     assert crm.requests[0]["body"] == crm.requests[2]["body"]

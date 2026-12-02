@@ -13,7 +13,7 @@ from shared.journal import ASSETS, EXPENSES, LIABILITIES, REVENUE, close_date
 
 
 def close_period(period: str, who: str, request_id: str) -> dict[str, object]:
-    if date.today().isoformat() < close_date(period):
+    if date.today().isoformat() <= close_date(period):
         raise ApiError(
             422,
             "PERIOD_CLOSE_TOO_EARLY",

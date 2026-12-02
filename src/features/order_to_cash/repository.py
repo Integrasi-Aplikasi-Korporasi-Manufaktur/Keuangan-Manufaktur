@@ -42,7 +42,11 @@ def _enqueue_invoice_callback(
             "outstanding_minor": outstanding_minor,
             "currency": "IDR",
         },
-        key=f"invoice:{sales_order_id}",
+        key=(
+            f"invoice:{sales_order_id}:created"
+            if payment_id is None
+            else f"invoice:{sales_order_id}:payment:{payment_id}"
+        ),
         request_id=request_id,
         payment_id=payment_id,
     )
@@ -923,7 +927,7 @@ def _approve(
                         "payable_minor": bill.payable_minor,
                         "currency": "IDR",
                     },
-                    key=f"vendor-bill:{bill.bill_no}",
+                    key=f"vendor-bill:{bill.bill_no}:payment:{payment_id}",
                     request_id=request_id,
                     payment_id=payment_id,
                 )
@@ -1045,7 +1049,7 @@ def _approve(
                         "currency": "IDR",
                         "note": f"Pembayaran payroll {payroll.run_id}",
                     },
-                    key=f"payroll-accrual:{payroll.run_id}:{payroll.period}",
+                    key=f"payroll-payment:{payment_id}",
                     request_id=request_id,
                     payment_id=payment_id,
                 )
