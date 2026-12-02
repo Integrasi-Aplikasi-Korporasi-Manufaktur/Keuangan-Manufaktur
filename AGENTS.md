@@ -68,7 +68,7 @@ Dilarang `pip`, `python -m venv`, atau `python` sistem. Dependency baru hanya ka
 
 ### Kontrol Git dan kredensial (milik user)
 
-Semua operasi Git yang memerlukan passphrase, PIN, OTP, kredensial, atau akses remote — termasuk `git push`, `pull`, `fetch`, `clone`, `ls-remote`, `submodule`, signed commit/tag, dan credential helper — berada di kontrol penuh user. Agen dilarang mengeksekusinya, mengetik, menyimpan, atau meneruskan secret, dan dilarang mengulanginya dalam bentuk lain untuk menghindari prompt. Agen hanya membuat commit lokal, memeriksa kesiapan push, lalu melaporkan perintah yang harus dijalankan user di terminalnya sendiri. Jika prompt muncul atau diharapkan, hentikan tanpa memasukkan apa pun.
+Remote `origin` memakai HTTPS + credential helper `gh`, jadi `fetch`, `pull`, dan `push` branch fitur berjalan tanpa prompt. Sebelum operasi remote, pastikan `gh auth status` sukses; kalau gagal, berhenti dan laporkan. Dilarang mengetik, menyimpan, atau meneruskan secret, dan dilarang mengulangi operasi dalam bentuk lain untuk menghindari prompt. Jika prompt passphrase/PIN/2FA muncul, hentikan tanpa memasukkan apa pun.
 
 ### Runtime (ADR 0006)
 
@@ -139,7 +139,7 @@ docs/deploy-lan.md          # runbook demo LAN
 2. **Tulis todo list low-level.** Pecah pekerjaan menjadi item konkret: nama file, fungsi/endpoint, bentuk payload, batasan. Pakai tool `todo`; rencana abstrak ("rapikan integrasi") bukan todo.
 3. **Implementasi bedah.** Sentuh hanya baris yang perlu. Hapus kode mati saat cutover; tanpa alias kompatibilitas. Abstraksi baru hanya kalau ada dua pemakai nyata.
 4. **Verifikasi jalur yang berubah.** Jalankan server lalu `curl` endpoint yang berubah, atau skrip uji yang menyentuh alur itu; untuk alur lintas modul, jalankan stub modul lawan dan buktikan request/response-nya. Perubahan kontrak juga menjalankan test paritas OpenAPI. Daftar path, method, dan status di `tests/test_openapi_contract.py` harus berubah pada commit yang sama dengan `API-CONTRACT.md` dan route FastAPI; route baru tanpa entri test membuat suite gagal. Exit code 0 tanpa observasi bukan bukti.
-5. **Commit atomik.** Satu commit = satu unit logis, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`). Jangan campur fitur dengan perbaikan dokumen. Dilarang `git push`, termasuk `git push --force`; remote SSH hanya dipakai untuk mengidentifikasi repo, bukan untuk publish.
+5. **Commit atomik.** Satu commit = satu unit logis, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`). Jangan campur fitur dengan perbaikan dokumen. Dilarang `git push` ke `main` dan `git push --force`; push hanya ke branch fitur, lalu `gh pr create`.
 6. **Pull request menutup ticket.** Deskripsi PR wajib memuat baris penutup untuk setiap issue yang diselesaikan: `Closes #<n>` (`Fixes` dan `Resolves` juga diterima, tidak case-sensitive). Satu baris per issue. Tanpa kata kunci itu GitHub tidak menutup ticket otomatis saat PR di-merge. Jangan menutup issue secara manual selama PR-nya masih terbuka.
 
 Selesai berarti: perilaku yang diminta bekerja end-to-end, kontrak tersinkron, verifikasi dijalankan, tidak ada file scratch, dan `AGENTS.md` tetap menggambarkan kondisi repo yang sebenarnya.
