@@ -346,7 +346,7 @@ Tabel indeks berikut adalah satu-satunya daftar endpoint. Contoh request dan res
 | POST | `/v1/production-costs` | SCM | `ap:write` | `production-cost:{order_code}` | Biaya produksi per order |
 | POST | `/v1/vendor-debit-notes` | SCM | `ap:write` | `vendor-debit-note:{complaint_id}` | Klaim balik ke supplier |
 | GET | `/v1/budgets/{cost_center}/remaining?period=YYYY-MM` | HRM, SCM | `payroll:write` atau `ap:write` | — | Sisa anggaran per cost center |
-| GET | `/v1/reports/budget?period=YYYY-MM` | HRM, SCM | `payroll:write` atau `ap:write` | — | Laporan anggaran |
+| GET | `/v1/reports/budget?period=YYYY-MM` | SCM | `ap:write` | — | Laporan anggaran |
 | GET | `/healthz` | terbuka | — | — | Health check |
 | POST | `/oauth/token` | terbuka | — | — | Tukar client ID/secret demo jadi token |
 | GET | `/v1/dashboard?period=&as_of=&limit=` | Keuangan | `dashboard:read` | — | Read model dashboard |
@@ -449,7 +449,7 @@ Field HRM opsional yang diterima: `request_code`, `department_code`, `amount_min
 
 ###### `POST /v1/payroll-accruals`
 
-Payload ringkas dan payload HRM sama-sama diterima. `payroll_run_id`, `run_id`, dan `batch_code` adalah nilai yang sama; isi tepat satu.
+Payload ringkas dan payload HRM sama-sama diterima. `payroll_run_id`, `run_id`, dan `batch_code` adalah nilai yang sama; isi minimal satu, dan bila lebih dari satu nilainya harus sama. Hal yang sama berlaku untuk `total_minor`/`total_net_minor`.
 
 ```json
 {"run_id":"PAY-2026-11","period":"2026-11","total_net_minor":9000000,"lines":[{"cost_center":"PRD-01","net_salary_minor":9000000,"tax_pph21_minor":500000,"bpjs_deduction_minor":250000}]}
@@ -633,7 +633,7 @@ Jurnal menyesuaikan tipe: invoice `Dr Kas / Cr Piutang`; vendor bill `Dr Utang U
 
 ###### `POST /v1/periods/{period}/close`
 
-Tanpa body; hanya setelah tanggal 5 bulan berikutnya.
+Tanpa body; mulai tanggal 6 bulan berikutnya (tanggal 5 masih ditolak `422 PERIOD_CLOSE_TOO_EARLY`).
 
 ```json
 {"period":"2026-10","status":"CLOSED","closed_at":"2026-12-01T10:00:00+00:00","closed_by":"fin-checker"}
@@ -693,10 +693,10 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 
 | Tujuan | Method dan path | Auth | Idempotency-Key | Payload |
 |---|---|---|---|---|
-| CRM | POST `/api/v1/external/invoices/{invoice_no}/payment-callback` | `X-API-Key: $CRM_API_KEY` | `invoice:{sales_order_id}` | `invoice_no`, `sales_order_id`, `status` (`UNPAID`/`PARTIAL`/`PAID`), `paid_minor`, `outstanding_minor`, `currency` |
+| CRM | POST `/api/v1/external/invoices/{invoice_no}/payment-callback` | `X-API-Key: $CRM_API_KEY` | `invoice:{sales_order_id}:created` saat invoice terbit, `invoice:{sales_order_id}:payment:{payment_id}` saat pelunasan | `invoice_no`, `sales_order_id`, `status` (`UNPAID`/`PARTIAL`/`PAID`), `paid_minor`, `outstanding_minor`, `currency` |
 | CRM | PATCH `/sales-orders/{sales_order_id}/status` | `X-API-Key: $CRM_API_KEY` | `sales-order-status:{sales_order_id}` | `status` (`COMPLETED`) |
-| HRM | POST `/api/v1/external/payroll/{run_id}/payment-callback` | Bearer OAuth client `kel2_keuangan` | `payroll-accrual:{run_id}:{period}` | `payment_status` (`UNPAID`/`PAID`), `finance_ref`, `amount_minor`, `currency`, `note` |
-| SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer $SCM_API_KEY` | `vendor-bill:{supplier_invoice_no}` | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
+| HRM | POST `/api/v1/external/payroll/{run_id}/payment-callback` | Bearer OAuth client `kel2_keuangan` | `payroll-payment:{payment_id}` | `payment_status` (`UNPAID`/`PAID`), `finance_ref`, `amount_minor`, `currency`, `note` |
+| SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer $SCM_API_KEY` | `vendor-bill:{bill_no}:created` saat bill dibuat, `vendor-bill:{bill_no}:payment:{payment_id}` saat pelunasan | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
 | SCM | POST `/api/v1/external/vendor-debit-notes/{debit_note_no}` | `Authorization: Bearer $SCM_API_KEY` | `vendor-debit-note:{complaint_id}` | `lot_no`, `supplier_code`, `amount_minor`, `currency` |
 
 `{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. PATCH `COMPLETED` diantrekan setiap invoice mencapai `PAID` (approval pembayaran atau DP yang menutup seluruh tagihan), setelah payment-callback. CRM hanya menerima `SHIPPED → COMPLETED` dan menolak `409` bila invoice belum tercatat di CRM; antrean me-retry sampai berhasil. `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM supaya PATCH dikenali sebagai modul `FINANCE`. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa kredensial tidak dikirim dan tetap `PENDING` dengan `last_error`.
@@ -714,10 +714,10 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 #### Aturan bersama
 
 - Error selalu `{"error": {"code", "message", "request_id"}}`: `400` payload, `401`/`403` auth, `404` tidak ada, `409` konflik/idempotensi, `422` aturan bisnis.
-- `Idempotency-Key` wajib pada semua mutasi di katalog; key sama + payload sama → response lama, payload beda → `409`; header hilang → `400 IDEMPOTENCY_KEY_REQUIRED`.
+- `Idempotency-Key` wajib pada semua mutasi di katalog kecuali kalkulasi stateless `credit-checks` dan `discounts/calculate`; key sama + payload sama → response lama, payload beda → `409`; header hilang → `400 IDEMPOTENCY_KEY_REQUIRED`. Callback memakai key asli peristiwa sehingga retry payload yang sama tidak menggandakan efek.
 - `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response serta callback.
 - Uang selalu integer satuan minor (`amount_minor`) dengan `currency` `IDR`; PPN 11% dibulatkan ke bawah.
-- Periode tertutup menolak mutasi uang dan biaya dengan `422 PERIOD_CLOSED`; tutup buku baru boleh setelah tanggal 5 bulan berikutnya, buka kembali butuh `approval_ref`.
+- Periode tertutup menolak mutasi uang dan biaya dengan `422 PERIOD_CLOSED`; tutup buku baru boleh mulai tanggal 6 bulan berikutnya (tanggal 5 ditolak), buka kembali butuh `approval_ref`.
 - Anggaran disimpan per `(cost_center, period)`; reservasi bahan satu per `po_code` dan dipakai bersama oleh `purchase-orders` dan `material-budget-reservations`. Reservasi yang sudah dilepas tidak bisa dipakai ulang.
 - Diskon quotation dihitung stateless: kuantitas `>=500` = 10%, `>=100` = 5%, selain itu 0%. CRM yang menerapkan ke `line_total`.
 - Batas hitung: diskon quotation, harga bersih, dan komisi/fee sales dihitung CRM. Keuangan menghitung PPN 11%, total invoice, jurnal, dan laporan; `POST /v1/invoices` menerima harga bersih per item, bukan nilai sebelum diskon.
