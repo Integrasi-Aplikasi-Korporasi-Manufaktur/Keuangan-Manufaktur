@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -30,6 +31,48 @@ app.include_router(ledger_router)
 app.include_router(budget_router)
 app.include_router(vendor_router)
 callbacks.start_worker()
+
+IDEMPOTENT_PATHS = {
+    "/v1/budget-reservations",
+    "/v1/credit-notes",
+    "/v1/customer-advances",
+    "/v1/goods-receipts",
+    "/v1/invoices",
+    "/v1/material-budget-reservations",
+    "/v1/material-consumptions",
+    "/v1/payments",
+    "/v1/payments/{payment_id}/approve",
+    "/v1/payroll-accruals",
+    "/v1/production-costs",
+    "/v1/purchase-orders",
+    "/v1/vendor-bills",
+    "/v1/vendor-debit-notes",
+}
+
+
+def custom_openapi() -> dict:
+    """Selaraskan skema dengan runtime: validasi payload = 400, key wajib di header."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    for path, operations in schema["paths"].items():
+        for operation in operations.values():
+            responses = operation.get("responses", {})
+            if responses.get("422", {}).get("description") == "Validation Error":
+                responses.pop("422")
+            if operation.get("requestBody") or operation.get("parameters"):
+                responses.setdefault(
+                    "400", {"description": "Header Idempotency-Key tidak ada atau payload tidak valid"}
+                )
+            if path in IDEMPOTENT_PATHS:
+                for parameter in operation.get("parameters", []):
+                    if parameter.get("name") == "Idempotency-Key":
+                        parameter["required"] = True
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
 
 
 class TokenRequest(BaseModel):
