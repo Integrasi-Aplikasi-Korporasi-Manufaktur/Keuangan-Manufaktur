@@ -150,7 +150,7 @@ def test_hrm_payroll_payload_aggregates_by_cost_center() -> None:
                 },
                 {
                     "employee_code": "EMP-003",
-                    "cost_center": "PRD-01",
+                    "cost_center": "CC-200",
                     "net_salary_minor": 2_000_000,
                 },
             ],
@@ -179,6 +179,54 @@ def test_hrm_payroll_payload_aggregates_by_cost_center() -> None:
     status = client.get("/v1/payroll-accruals/RUN-HRM", headers=bearer("hrm-kel12")).json()
     assert status["payment_status"] == "UNPAID"
     assert status["finance_ref"] == "FIN-RUN-HRM"
+
+
+def test_payroll_absent_deduction_reduces_salary_expense() -> None:
+    reserve_budget()
+    body = {
+        "payroll_run_id": "RUN-ABSENT",
+        "run_id": "RUN-ABSENT",
+        "batch_code": "RUN-ABSENT",
+        "period": "2026-11",
+        "currency": "IDR",
+        "total_net_minor": 1_600_000,
+        "total_gross_minor": 2_400_000,
+        "total_deductions_minor": 800_000,
+        "lines": [
+            {
+                "employee_code": "EMP-001",
+                "cost_center": "WH-01",
+                "net_salary_minor": 1_600_000,
+                "gross_salary_minor": 2_400_000,
+                "tax_pph21_minor": 300_000,
+                "bpjs_deduction_minor": 100_000,
+                "absent_deduction_minor": 400_000,
+            }
+        ],
+    }
+    response = payroll(body=body, key="payroll-accrual:RUN-ABSENT:2026-11")
+    assert response.status_code == 201, response.text
+    with engine.connect() as connection:
+        lines = connection.execute(
+            text(
+                "SELECT account, debit_minor, credit_minor FROM journal_lines"
+                " WHERE entry_id = :id ORDER BY id"
+            ),
+            {"id": response.json()["journal_entry_id"]},
+        ).all()
+    assert [(line.account, line.debit_minor, line.credit_minor) for line in lines] == [
+        ("Beban Gaji", 2_000_000, 0),
+        ("Utang Gaji", 0, 1_600_000),
+        ("Utang PPh 21", 0, 300_000),
+        ("Utang BPJS", 0, 100_000),
+    ]
+    bad = payroll(
+        body={**body, "payroll_run_id": "RUN-ABSENT-2", "run_id": "RUN-ABSENT-2",
+              "batch_code": "RUN-ABSENT-2",
+              "lines": [{**body["lines"][0], "gross_salary_minor": 2_300_000}]},
+        key="payroll-accrual:RUN-ABSENT-2:2026-11",
+    )
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "PAYROLL_COMPONENT_MISMATCH"
 
 
 def test_payroll_total_mismatch_writes_nothing() -> None:
@@ -326,7 +374,7 @@ def test_payroll_remits_pph21_and_bpjs() -> None:
                     "bpjs_deduction_minor": 200_000,
                 },
                 {
-                    "cost_center": "PRD-01",
+                    "cost_center": "CC-200",
                     "net_salary_minor": 2_000_000,
                     "gross_salary_minor": 2_400_000,
                     "tax_pph21_minor": 300_000,

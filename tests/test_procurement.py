@@ -57,7 +57,7 @@ def post(path: str, body: dict, key: str, headers: dict | None = None):
     )
 
 
-def make_po(po_code: str = "PO-BILL", cost_center: str = "PRD-01", items: list | None = None):
+def make_po(po_code: str = "PO-BILL", cost_center: str = "CC-200", items: list | None = None):
     return post(
         "/v1/purchase-orders",
         {
@@ -99,7 +99,7 @@ def test_purchase_order_reserves_budget_and_is_idempotent() -> None:
         {
             "po_code": "PO-BILL",
             "supplier_code": "SUP-001",
-            "cost_center": "PRD-01",
+            "cost_center": "CC-200",
             "period": "2026-11",
             "items": ITEMS,
             "currency": "IDR",
