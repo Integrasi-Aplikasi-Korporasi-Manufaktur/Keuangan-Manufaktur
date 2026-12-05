@@ -207,4 +207,8 @@ def budget_report(
     period: str | None = Query(default=None),
     client: Client = Depends(require_any_scope("payroll:write", "ap:write")),
 ) -> dict[str, object]:
+    # Laporan sisa budget semua cost center hanya untuk SCM dan client internal Keuangan.
+    # HRM memakai sisa per cost center (/v1/budgets/{cost_center}/remaining); CRM tidak membutuhkannya.
+    if client.client_id not in {"fin-demo", "scm-kel8"}:
+        raise ApiError(403, "BUDGET_REPORT_FORBIDDEN", "reports/budget hanya untuk SCM dan internal Keuangan")
     return {"budgets": repository.report(_period(period))}

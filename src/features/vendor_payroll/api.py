@@ -309,55 +309,51 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
         tax = line.tax_pph21_minor or 0
         bpjs = line.bpjs_deduction_minor or 0
         other = line.absent_deduction_minor or 0
-        if other:
-            raise ApiError(
-                400,
-                "PAYROLL_DEDUCTION_UNSUPPORTED",
-                "absent_deduction_minor belum punya akun jurnal",
-            )
         gross = line.gross_salary_minor
         if gross is None:
-            gross = net + tax + bpjs
-        if gross != net + tax + bpjs:
+            gross = net + tax + bpjs + other
+        if gross != net + tax + bpjs + other:
             raise ApiError(
                 400,
                 "PAYROLL_COMPONENT_MISMATCH",
-                "gross_salary_minor harus sama dengan net + PPh 21 + BPJS",
+                "gross_salary_minor harus sama dengan net + PPh 21 + BPJS + potongan absen",
             )
         item = aggregated.setdefault(
             line.cost_center,
-            {"amount_minor": 0, "gross_minor": 0, "pph21_minor": 0, "bpjs_minor": 0},
+            {"amount_minor": 0, "gross_minor": 0, "pph21_minor": 0, "bpjs_minor": 0, "absent_minor": 0},
         )
         item["amount_minor"] += net
-        item["gross_minor"] += gross
+        item["gross_minor"] += gross - other  # beban gaji diakui sebesar bruto setelah potongan absen
         item["pph21_minor"] += tax
         item["bpjs_minor"] += bpjs
+        item["absent_minor"] += other
 
     total = totals[0]
     net_total = sum(item["amount_minor"] for item in aggregated.values())
-    gross_total = sum(item["gross_minor"] for item in aggregated.values())
+    gross_total = sum(item["gross_minor"] for item in aggregated.values())  # beban gaji setelah potongan absen
     pph21_total = sum(item["pph21_minor"] for item in aggregated.values())
     bpjs_total = sum(item["bpjs_minor"] for item in aggregated.values())
+    absent_total = sum(item["absent_minor"] for item in aggregated.values())
     if total != net_total:
         raise ApiError(
             422,
             "PAYROLL_TOTAL_MISMATCH",
             f"Jumlah baris {net_total} != total {total}",
         )
-    if body.total_gross_minor is not None and body.total_gross_minor != gross_total:
+    if body.total_gross_minor is not None and body.total_gross_minor != gross_total + absent_total:
         raise ApiError(
             400,
             "PAYROLL_GROSS_MISMATCH",
-            f"Total gross {gross_total} != {body.total_gross_minor}",
+            f"Total gross {gross_total + absent_total} != {body.total_gross_minor}",
         )
     if (
         body.total_deductions_minor is not None
-        and body.total_deductions_minor != pph21_total + bpjs_total
+        and body.total_deductions_minor != pph21_total + bpjs_total + absent_total
     ):
         raise ApiError(
             400,
             "PAYROLL_DEDUCTION_MISMATCH",
-            f"Total potongan {pph21_total + bpjs_total} != {body.total_deductions_minor}",
+            f"Total potongan {pph21_total + bpjs_total + absent_total} != {body.total_deductions_minor}",
         )
 
     payload = {

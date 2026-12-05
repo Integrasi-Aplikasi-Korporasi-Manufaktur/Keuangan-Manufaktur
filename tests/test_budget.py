@@ -89,12 +89,12 @@ def test_hrm_payload_and_period_remaining() -> None:
     assert client.get(
         "/v1/reports/budget",
         params={"period": "2026-11"},
-        headers=bearer("hrm-kel12"),
-    ).json()["budgets"] == {"PRD-01": 200_000_000, "WH-01": 290_000_000}
+        headers=bearer("scm-kel8"),
+    ).json()["budgets"] == {"CC-200": 200_000_000, "WH-01": 290_000_000}
     assert client.get(
         "/v1/reports/budget",
         params={"period": "2026-12"},
-        headers=bearer("hrm-kel12"),
+        headers=bearer("scm-kel8"),
     ).json()["budgets"] == {}
 
     mismatch = reserve(
@@ -159,25 +159,25 @@ def test_material_reservation_and_report() -> None:
         "/v1/material-budget-reservations",
         json={
             "po_code": "PO-1",
-            "cost_center": "PRD-01",
+            "cost_center": "CC-200",
             "period": "2026-11",
             "amount_minor": 200_000_000,
             "currency": "IDR",
         },
         headers={**bearer("scm-kel8"), "Idempotency-Key": "material-budget:PO-1"},
     )
-    report = client.get("/v1/reports/budget", headers=bearer("hrm-kel12"))
+    report = client.get("/v1/reports/budget", headers=bearer("scm-kel8"))
     period_report = client.get(
         "/v1/reports/budget",
         params={"period": "2026-11"},
-        headers=bearer("hrm-kel12"),
+        headers=bearer("scm-kel8"),
     )
 
     assert response.status_code == 201, response.text
     assert response.json()["remaining_minor"] == 0
     assert report.status_code == 200
-    assert report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
-    assert period_report.json()["budgets"] == {"PRD-01": 0, "WH-01": 300_000_000}
+    assert report.json()["budgets"] == {"CC-200": 0, "WH-01": 300_000_000}
+    assert period_report.json()["budgets"] == {"CC-200": 0, "WH-01": 300_000_000}
 
 
 def test_unknown_cost_center_and_scope() -> None:
@@ -187,6 +187,9 @@ def test_unknown_cost_center_and_scope() -> None:
     assert unknown.status_code == 404
     assert unknown.json()["error"]["code"] == "COST_CENTER_NOT_FOUND"
     assert no_scope.status_code == 403
+    assert client.get("/v1/reports/budget", headers=bearer("hrm-kel12")).status_code == 403
+    assert client.get("/v1/reports/budget", headers=bearer("crm-kel7")).status_code == 403
+    assert client.get("/v1/reports/budget", headers=bearer("scm-kel8")).status_code == 200
 
 
 def test_reservation_survives_engine_restart() -> None:
@@ -205,7 +208,7 @@ def material_reservation(po_code: str = "PO-REUSE", amount_minor: int = 100_000_
         "/v1/material-budget-reservations",
         json={
             "po_code": po_code,
-            "cost_center": "PRD-01",
+            "cost_center": "CC-200",
             "period": "2026-11",
             "amount_minor": amount_minor,
             "currency": "IDR",
@@ -223,7 +226,7 @@ def purchase_order(po_code: str = "PO-REUSE", key: str | None = None):
         json={
             "po_code": po_code,
             "supplier_code": "SUP-001",
-            "cost_center": "PRD-01",
+            "cost_center": "CC-200",
             "period": "2026-11",
             "items": PO_ITEM,
             "currency": "IDR",
