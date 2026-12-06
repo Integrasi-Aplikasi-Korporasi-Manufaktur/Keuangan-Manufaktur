@@ -569,3 +569,35 @@ def test_vendor_debit_note_callback_retry(scm) -> None:
     assert scalar("SELECT status FROM callback_attempts") == "SENT"
     assert len(scm.requests) == 2
     assert {r["headers"]["Idempotency-Key"] for r in scm.requests} == {"vendor-debit-note:CMP-RETRY"}
+
+
+def test_replayed_purchase_order_restores_missing_mirror() -> None:
+    """Cermin lama sempat hanya di memori: setelah restart vendor bill gagal 404.
+    Kiriman ulang PO/GR dengan key asli harus memulihkan cermin, bukan hanya memutar respons."""
+    make_po("PO-REHYDRATE")
+    make_gr("GR-REHYDRATE", "PO-REHYDRATE")
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM scm_goods_receipts"))
+        connection.execute(text("DELETE FROM scm_purchase_orders"))
+
+    assert post(
+        "/v1/purchase-orders",
+        {"po_code": "PO-REHYDRATE", "supplier_code": "SUP-001", "cost_center": "CC-200",
+         "period": "2026-11", "items": ITEMS, "currency": "IDR"},
+        "purchase-order:PO-REHYDRATE",
+    ).status_code == 201
+    assert post(
+        "/v1/goods-receipts",
+        {"gr_code": "GR-REHYDRATE", "po_code": "PO-REHYDRATE", "items": ITEMS,
+         "ownership": "BUYER", "currency": "IDR"},
+        "goods-receipt:GR-REHYDRATE",
+    ).status_code == 201
+
+    bill = post(
+        "/v1/vendor-bills",
+        {"supplier_invoice_no": "INV-REHYDRATE", "po_code": "PO-REHYDRATE",
+         "gr_code": "GR-REHYDRATE", "bill_date": "2026-11-20", "items": ITEMS, "currency": "IDR"},
+        "vendor-bill:INV-REHYDRATE",
+    )
+    assert bill.status_code == 201, bill.text
+    assert scalar("SELECT count(*) FROM scm_purchase_orders") == 1

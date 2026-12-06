@@ -46,6 +46,13 @@ def post_purchase_order(
     with engine.begin() as connection:
         stored = idempotency.read(connection, key, payload_hash)
         if stored is not None:
+            # Kiriman ulang setelah restart: isi lagi cermin yang hilang dari payload asli.
+            scm_state.put_purchase_order(
+                po_code,
+                {"supplier_code": payload["supplier_code"], "items": payload["items"],
+                 "total_minor": po_total(payload["items"])},
+                connection=connection,
+            )
             return stored
         if scm_state.get_purchase_order(po_code) is not None:
             raise ApiError(409, "PO_EXISTS", f"PO {po_code} sudah ada")
@@ -69,14 +76,15 @@ def post_purchase_order(
         }
         _audit(connection, actor, f"purchase-order.post {po_code}", response, request_id)
         idempotency.write(connection, key, payload_hash, 201, response)
-    scm_state.put_purchase_order(
-        po_code,
-        {
-            "supplier_code": payload["supplier_code"],
-            "items": payload["items"],
-            "total_minor": total,
-        },
-    )
+        scm_state.put_purchase_order(
+            po_code,
+            {
+                "supplier_code": payload["supplier_code"],
+                "items": payload["items"],
+                "total_minor": total,
+            },
+            connection=connection,
+        )
     return 201, response
 
 
@@ -87,6 +95,13 @@ def post_goods_receipt(
     with engine.begin() as connection:
         stored = idempotency.read(connection, key, payload_hash)
         if stored is not None:
+            # Kiriman ulang setelah restart: pulihkan cermin GR dari payload asli.
+            scm_state.put_goods_receipt(
+                gr_code,
+                {"po_code": payload["po_code"], "items": payload["items"],
+                 "ownership": payload["ownership"]},
+                connection=connection,
+            )
             return stored
         if scm_state.get_goods_receipt(gr_code) is not None:
             raise ApiError(409, "GR_EXISTS", f"GR {gr_code} sudah ada")
@@ -114,10 +129,12 @@ def post_goods_receipt(
         }
         _audit(connection, actor, f"goods-receipt.post {gr_code}", response, request_id)
         idempotency.write(connection, key, payload_hash, 201, response)
-    scm_state.put_goods_receipt(
-        gr_code,
-        {"po_code": payload["po_code"], "items": payload["items"], "ownership": payload["ownership"]},
-    )
+        scm_state.put_goods_receipt(
+            gr_code,
+            {"po_code": payload["po_code"], "items": payload["items"],
+             "ownership": payload["ownership"]},
+            connection=connection,
+        )
     return 201, response
 
 
