@@ -420,6 +420,94 @@ def test_vendor_bill_payment_callback_paid(scm) -> None:
     ]
 
 
+def test_vendor_bill_payment_must_be_full(scm) -> None:
+    make_po("PO-PART")
+    make_gr("GR-PART", "PO-PART")
+    bill = post(
+        "/v1/vendor-bills",
+        {
+            "supplier_invoice_no": "INV-PART",
+            "po_code": "PO-PART",
+            "gr_code": "GR-PART",
+            "bill_date": "2026-11-20",
+            "items": ITEMS,
+            "currency": "IDR",
+        },
+        "vendor-bill:INV-PART",
+    ).json()
+
+    partial = client.post(
+        "/v1/payments",
+        json={
+            "reference_type": "VENDOR_BILL",
+            "reference_id": "INV-PART",
+            "paid_on": "2026-12-01",
+            "amount_minor": bill["payable_minor"] // 2,
+        },
+        headers={**bearer("fin-demo"), "Idempotency-Key": "payment:VENDOR_BILL:INV-PART"},
+    )
+
+    assert partial.status_code == 422
+    assert partial.json()["error"]["code"] == "PAYMENT_PARTIAL_UNSUPPORTED"
+
+    full = client.post(
+        "/v1/payments",
+        json={
+            "reference_type": "VENDOR_BILL",
+            "reference_id": "INV-PART",
+            "paid_on": "2026-12-01",
+            "amount_minor": bill["payable_minor"],
+        },
+        headers={**bearer("fin-demo"), "Idempotency-Key": "payment:VENDOR_BILL:INV-PART"},
+    )
+    assert full.status_code == 201, full.text
+
+def test_vendor_bill_full_payment_refused_when_bill_balance_moved(scm) -> None:
+    make_po("PO-MOVE")
+    make_gr("GR-MOVE", "PO-MOVE")
+    bill = post(
+        "/v1/vendor-bills",
+        {
+            "supplier_invoice_no": "INV-MOVE",
+            "po_code": "PO-MOVE",
+            "gr_code": "GR-MOVE",
+            "bill_date": "2026-11-20",
+            "items": ITEMS,
+            "currency": "IDR",
+        },
+        "vendor-bill:INV-MOVE",
+    ).json()
+    full = client.post(
+        "/v1/payments",
+        json={
+            "reference_type": "VENDOR_BILL",
+            "reference_id": "INV-MOVE",
+            "paid_on": "2026-12-01",
+            "amount_minor": bill["payable_minor"],
+        },
+        headers={**bearer("fin-demo"), "Idempotency-Key": "payment:VENDOR_BILL:INV-MOVE"},
+    )
+    assert full.status_code == 201, full.text
+    # Bayar penuh saat create cukup; approve tetap menolak bila sisa bill berubah sesudahnya
+    # (penolakan create parsial = test_vendor_bill_payment_must_be_full).
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE vendor_bills SET paid_minor = paid_minor + 1 WHERE bill_no = 'INV-MOVE'")
+        )
+    stale = client.post(
+        f"/v1/payments/{full.json()['payment_id']}/approve",
+        headers={
+            **bearer("fin-checker"),
+            "Idempotency-Key": f"payment-approve:{full.json()['payment_id']}",
+        },
+    )
+    # OVERDRAW karena pembayaran > sisa, atau PARTIAL_UNSUPPORTED karena berhenti sesudah bayar
+    # penuh bukan lagi pembayaran penuh. Keduanya 422; yang wajib dijamin: tidak ada jurnal.
+    assert stale.status_code == 422
+    assert stale.json()["error"]["code"] in {"PAYMENT_PARTIAL_UNSUPPORTED", "PAYMENT_EXCEEDS_RECEIVABLE"}
+    assert scalar("SELECT status FROM vendor_bills") == "MATCHED"
+
+
 def test_vendor_bill_survives_engine_restart() -> None:
     make_po("PO-RESTART")
     make_gr("GR-RESTART", "PO-RESTART")

@@ -11,9 +11,9 @@ from sqlalchemy import text
 
 from shared.db import engine
 
-DEFAULT_CRM_BASE_URL = "http://127.0.0.1:9000"
+DEFAULT_CRM_BASE_URL = "http://127.0.0.1:8001"
 DEFAULT_SCM_BASE_URL = "http://127.0.0.1:9001"
-DEFAULT_HRM_BASE_URL = "http://127.0.0.1:9002"
+DEFAULT_HRM_BASE_URL = "http://127.0.0.1:5000"
 _TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 
 
@@ -56,7 +56,7 @@ def _hrm_token() -> str | None:
 
 
 def _allow_unauth() -> bool:
-    return os.environ.get("CALLBACK_ALLOW_UNAUTHENTICATED", "1") != "0"
+    return os.environ.get("CALLBACK_ALLOW_UNAUTHENTICATED", "0") == "1"
 
 
 def _headers(target: str, key: str, request_id: str) -> dict[str, str]:

@@ -251,6 +251,14 @@ def test_callback_fails_closed_without_key(monkeypatch) -> None:
         callbacks._headers("CRM", "invoice:SO-1", "req-1")
 
 
+def test_callback_denies_unauthenticated_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("CALLBACK_ALLOW_UNAUTHENTICATED", raising=False)
+    monkeypatch.delenv("CRM_API_KEY", raising=False)
+
+    with pytest.raises(RuntimeError, match="CRM_API_KEY"):
+        callbacks._headers("CRM", "invoice:SO-1", "req-1")
+
+
 def test_payment_survives_engine_restart(crm) -> None:
     create_invoice()
     payment = create_payment(5_000_000).json()

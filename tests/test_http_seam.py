@@ -27,6 +27,15 @@ def test_unknown_route_uses_envelope() -> None:
     assert error["request_id"] == response.headers["X-Request-ID"]
 
 
+def test_api_path_with_wrong_method_is_405() -> None:
+    response = client.post("/v1/reports/aging")
+    assert response.status_code == 405
+    assert response.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+    unknown = client.delete("/bukan-api")
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "NOT_FOUND"
+
+
 def test_openapi_exposes_healthz() -> None:
     response = client.get("/openapi.json")
     assert response.status_code == 200

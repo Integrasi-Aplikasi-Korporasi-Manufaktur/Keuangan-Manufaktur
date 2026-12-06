@@ -332,7 +332,7 @@ def _insert_advance(
 
         invoice = connection.execute(
             text(
-                "SELECT id, invoice_no, total_minor, paid_minor, credited_minor,"
+                "SELECT id, customer_id, invoice_no, total_minor, paid_minor, credited_minor,"
                 " advance_applied_minor, status FROM invoices"
                 " WHERE sales_order_id = :sales_order_id FOR UPDATE"
             ),
@@ -341,6 +341,12 @@ def _insert_advance(
         applied = 0
         application_entry_id: int | None = None
         if invoice is not None and invoice.status != "PAID":
+            if invoice.customer_id != payload["customer_id"]:
+                raise ApiError(
+                    422,
+                    "ADVANCE_CUSTOMER_MISMATCH",
+                    f"CustomerAdvance {sales_order_id} adalah invoice customer lain",
+                )
             outstanding = (
                 invoice.total_minor
                 - invoice.paid_minor
@@ -700,6 +706,13 @@ def _insert_payment(
                 "PAYMENT_EXCEEDS_RECEIVABLE",
                 f"Pembayaran {payload['amount_minor']} melebihi sisa {outstanding}",
             )
+        if reference_type == "VENDOR_BILL" and payload["amount_minor"] != outstanding:
+            raise ApiError(
+                422,
+                "PAYMENT_PARTIAL_UNSUPPORTED",
+                f"Kontrak pembayaran vendor penuh per invoice: {reference_id}"
+                f" bersisa {outstanding}, bukan {payload['amount_minor']}",
+            )
 
         payment_id = connection.execute(
             text(
@@ -884,6 +897,13 @@ def _approve(
                     422,
                     "PAYMENT_EXCEEDS_RECEIVABLE",
                     f"Pembayaran {payment.amount_minor} melebihi sisa {outstanding}",
+                )
+            if payment.amount_minor != outstanding:
+                raise ApiError(
+                    422,
+                    "PAYMENT_PARTIAL_UNSUPPORTED",
+                    f"Kontrak pembayaran vendor penuh per invoice: {bill.bill_no}"
+                    f" bersisa {outstanding}, bukan {payment.amount_minor}",
                 )
             new_paid = bill.paid_minor + payment.amount_minor
             reference_status = "PAID" if new_paid >= bill.payable_minor else "MATCHED"
