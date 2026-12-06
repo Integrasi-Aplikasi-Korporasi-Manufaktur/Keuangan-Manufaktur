@@ -95,6 +95,18 @@ def token(body: TokenRequest) -> dict[str, object]:
     return auth.issue_token(body.client_id, body.client_secret)
 
 
+@app.api_route(
+    "/{path:path}",
+    methods=["POST", "PUT", "PATCH", "DELETE"],
+    include_in_schema=False,
+)
+def api_method_not_allowed(path: str) -> None:
+    naked = path.rstrip("/")
+    if naked in ("v1", "oauth") or path.startswith(("v1/", "oauth/")):
+        raise ApiError(405, "METHOD_NOT_ALLOWED", "Method tidak didukung untuk endpoint ini")
+    raise ApiError(404, "NOT_FOUND", "Endpoint tidak ada")
+
+
 if WEB_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 

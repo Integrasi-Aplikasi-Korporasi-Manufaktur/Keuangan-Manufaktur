@@ -20,9 +20,9 @@ services:
       target: runtime
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-keuangan}:${POSTGRES_PASSWORD:-keuangan}@db:5432/${POSTGRES_DB:-keuangan}
-      CRM_BASE_URL: ${CRM_BASE_URL:-http://127.0.0.1:9000}
+      CRM_BASE_URL: ${CRM_BASE_URL:-http://127.0.0.1:8001}
       SCM_BASE_URL: ${SCM_BASE_URL:-http://127.0.0.1:9001}
-      HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:9002}
+      HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:5000}
       HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
       HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
       CRM_API_KEY: ${CRM_API_KEY:-finance-dev-key}
@@ -46,9 +46,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-keuangan}:${POSTGRES_PASSWORD:-keuangan}@db:5432/${POSTGRES_DB:-keuangan}
       TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-keuangan}:${POSTGRES_PASSWORD:-keuangan}@db:5432/${POSTGRES_DB:-keuangan}_test
-      CRM_BASE_URL: ${CRM_BASE_URL:-http://127.0.0.1:9000}
+      CRM_BASE_URL: ${CRM_BASE_URL:-http://127.0.0.1:8001}
       SCM_BASE_URL: ${SCM_BASE_URL:-http://127.0.0.1:9001}
-      HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:9002}
+      HRM_BASE_URL: ${HRM_BASE_URL:-http://127.0.0.1:5000}
       HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
       HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
       CRM_API_KEY: ${CRM_API_KEY:-finance-dev-key}

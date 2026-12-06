@@ -91,6 +91,20 @@ def test_credit_check_rejects_over_limit() -> None:
     assert "melebihi limit" in body["reason"]
 
 
+def test_advance_rejects_invoice_of_other_customer() -> None:
+    issued = create_invoice()
+    assert issued.status_code == 201, issued.text
+
+    response = advance(
+        body={"sales_order_id": "SO-INV-1", "customer_id": "CUST-02"},
+        key="customer-advance:SO-INV-1",
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "ADVANCE_CUSTOMER_MISMATCH"
+    assert scalar("SELECT count(*) FROM customer_advances") == 0
+
+
 def test_advance_posts_liability_journal_and_audit() -> None:
     response = advance(
         headers={**bearer(), "X-Request-ID": "req-advance-1"},

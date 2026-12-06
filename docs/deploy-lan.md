@@ -34,9 +34,9 @@ Di Windows, pakai alamat adapter Wi-Fi/Ethernet yang satu subnet dengan perangka
 Isi callback ke perangkat divisi lain di `.env`, lalu restart API:
 
 ```dotenv
-CRM_BASE_URL=http://192.168.1.21:9000
+CRM_BASE_URL=http://192.168.1.21:8001
 SCM_BASE_URL=http://192.168.1.22:9001
-HRM_BASE_URL=http://192.168.1.23:9002
+HRM_BASE_URL=http://192.168.1.23:5000
 ```
 
 Alamat ini harus dapat dijangkau dari container `api`. Di Docker Desktop, `127.0.0.1` di dalam container menunjuk container itu sendiri, bukan Windows. Gunakan IP LAN mesin divisi lain, dan pastikan firewall perangkat tersebut mengizinkan port yang dipakai.

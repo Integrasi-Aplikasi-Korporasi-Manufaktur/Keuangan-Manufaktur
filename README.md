@@ -66,12 +66,12 @@ npm run dev:all    # backend :8000 + frontend :5173
 | `POSTGRES_DB` | `keuangan` | Nama database utama; database test otomatis `<nilai>_test` |
 | `POSTGRES_PORT` | `5433` | Port PostgreSQL di `127.0.0.1` untuk backend host |
 | `DATABASE_URL` | `postgresql+psycopg://keuangan:keuangan@127.0.0.1:5433/keuangan` | Koneksi backend host; samakan bila kredensial atau port diubah |
-| `CRM_BASE_URL` | `http://127.0.0.1:9000` | Base URL callback `PaymentStatus` ke CRM, tanpa `/` di akhir |
+| `CRM_BASE_URL` | `http://127.0.0.1:8001` | Base URL callback `PaymentStatus` ke CRM, tanpa `/` di akhir |
 | `SCM_BASE_URL` | `http://127.0.0.1:9001` | Base URL callback status vendor bill dan vendor debit note ke SCM |
-| `HRM_BASE_URL` | `http://127.0.0.1:9002` | Base URL callback `PaymentStatus` payroll ke HRM |
+| `HRM_BASE_URL` | `http://127.0.0.1:5000` | Base URL callback `PaymentStatus` payroll ke HRM |
 | `HRM_CLIENT_ID` / `HRM_CLIENT_SECRET` | `kel2_keuangan` / `secret-kel2-keuangan` | Kredensial OAuth demo untuk callback ke HRM |
 | `CRM_API_KEY` / `SCM_API_KEY` | `finance-dev-key` / `secret-scm-demo` | Kunci callback ke CRM/SCM; `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM |
-| `CALLBACK_ALLOW_UNAUTHENTICATED` | `1` | `1` hanya untuk demo; produksi `0` agar callback tanpa key gagal dan masuk retry |
+| `CALLBACK_ALLOW_UNAUTHENTICATED` | `0` | Hanya `1` yang mengizinkan callback tanpa key; nilai demo eksplisit di `.env.example` |
 
 Tanpa `.env`, Compose memakai default yang sama; `npm run dev:backend` membutuhkan `.env` karena membaca `DATABASE_URL` dari sana.
 
@@ -619,7 +619,7 @@ Parameter `period`, `as_of`, `limit` (1–200, default 50). Respons berikut dipa
 {"payment_id":1,"reference_type":"INVOICE","reference_id":"INV-SO-1001","status":"PENDING","paid_on":"2026-12-01","currency":"IDR","amount_minor":11100000,"maker":"fin-demo"}
 ```
 
-Gagal: `404 INVOICE_NOT_FOUND`/`VENDOR_BILL_NOT_FOUND`/`PAYROLL_NOT_FOUND`, `409 PAYMENT_EXISTS`, `422 PAYMENT_EXCEEDS_RECEIVABLE`, `422 REFERENCE_TYPE_UNSUPPORTED`.
+Gagal: `404 INVOICE_NOT_FOUND`/`VENDOR_BILL_NOT_FOUND`/`PAYROLL_NOT_FOUND`, `409 PAYMENT_EXISTS`, `422 PAYMENT_EXCEEDS_RECEIVABLE`, `422 PAYMENT_PARTIAL_UNSUPPORTED` (`VENDOR_BILL` wajib lunas penuh per invoice), `422 REFERENCE_TYPE_UNSUPPORTED`.
 
 ###### `POST /v1/payments/{payment_id}/approve`
 
@@ -629,7 +629,7 @@ Tanpa body.
 {"payment_id":1,"reference_type":"INVOICE","reference_id":"INV-SO-1001","status":"PAID","paid_on":"2026-12-01","currency":"IDR","amount_minor":11100000,"maker":"fin-demo","checker":"fin-checker","approved_at":"2026-12-01T10:00:00+00:00","reference_status":"PAID","journal_entry_id":2,"invoice_status":"PAID"}
 ```
 
-Jurnal menyesuaikan tipe: invoice `Dr Kas / Cr Piutang`; vendor bill `Dr Utang Usaha / Cr Kas`; payroll net `Dr Utang Gaji / Cr Kas`; remitansi `Dr Utang PPh 21` atau `Dr Utang BPJS / Cr Kas`. Gagal: `404 PAYMENT_NOT_FOUND`, `409 PAYMENT_NOT_PENDING`, `422 SELF_APPROVAL`, `422 PAYMENT_EXCEEDS_RECEIVABLE`.
+Jurnal menyesuaikan tipe: invoice `Dr Kas / Cr Piutang`; vendor bill `Dr Utang Usaha / Cr Kas`; payroll net `Dr Utang Gaji / Cr Kas`; remitansi `Dr Utang PPh 21` atau `Dr Utang BPJS / Cr Kas`. Gagal: `404 PAYMENT_NOT_FOUND`, `409 PAYMENT_NOT_PENDING`, `422 SELF_APPROVAL`, `422 PAYMENT_EXCEEDS_RECEIVABLE`, `422 PAYMENT_PARTIAL_UNSUPPORTED` (sisa bill berubah sehingga nominal tidak lagi sama dengan sisa).
 
 ###### `POST /v1/periods/{period}/close`
 
@@ -714,7 +714,7 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 #### Aturan bersama
 
 - Error selalu `{"error": {"code", "message", "request_id"}}`: `400` payload, `401`/`403` auth, `404` tidak ada, `409` konflik/idempotensi, `422` aturan bisnis.
-- `Idempotency-Key` wajib pada semua mutasi di katalog kecuali kalkulasi stateless `credit-checks` dan `discounts/calculate`; key sama + payload sama → response lama, payload beda → `409`; header hilang → `400 IDEMPOTENCY_KEY_REQUIRED`. Callback memakai key asli peristiwa sehingga retry payload yang sama tidak menggandakan efek.
+- `Idempotency-Key` wajib pada semua mutasi di katalog kecuali `periods/close`, `periods/reopen`, serta kalkulasi stateless `credit-checks` dan `discounts/calculate`; key sama + payload sama → response lama, payload beda → `409`; header hilang → `400 IDEMPOTENCY_KEY_REQUIRED`. Callback memakai key asli peristiwa sehingga retry payload yang sama tidak menggandakan efek.
 - `X-Request-ID` dibuat bila tidak dikirim dan diteruskan ke response serta callback.
 - Uang selalu integer satuan minor (`amount_minor`) dengan `currency` `IDR`; PPN 11% dibulatkan ke bawah.
 - Periode tertutup menolak mutasi uang dan biaya dengan `422 PERIOD_CLOSED`; tutup buku baru boleh mulai tanggal 6 bulan berikutnya (tanggal 5 ditolak), buka kembali butuh `approval_ref`.
