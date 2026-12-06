@@ -295,6 +295,17 @@ def _insert_advance(
             return stored
         ensure_open(connection, payload["received_on"][:7])
 
+        previous = connection.execute(
+            text("SELECT status FROM customer_advances WHERE sales_order_id = :id"),
+            {"id": sales_order_id},
+        ).first()
+        if previous is not None and previous.status == "REFUNDED":
+            raise ApiError(
+                409,
+                "ADVANCE_ALREADY_REFUNDED",
+                f"CustomerAdvance {sales_order_id} sudah direfund; pembatalan bersifat final",
+            )
+
         journal_entry_id = connection.execute(
             text(
                 "INSERT INTO journal_entries (period, posted_on, memo)"
@@ -463,6 +474,93 @@ def post_customer_advance(
             f"Sales order {payload['sales_order_id']} sudah punya CustomerAdvance",
         ) from None
 
+
+def _insert_advance_refund(
+    payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    sales_order_id = payload["sales_order_id"]
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        ensure_open(connection, payload["refunded_on"][:7])
+
+        advance = connection.execute(
+            text(
+                "SELECT id, customer_id, amount_minor, remaining_minor, status"
+                " FROM customer_advances WHERE sales_order_id = :id FOR UPDATE"
+            ),
+            {"id": sales_order_id},
+        ).first()
+        if advance is None:
+            raise ApiError(404, "ADVANCE_NOT_FOUND", f"CustomerAdvance {sales_order_id} tidak ada")
+        if advance.status == "REFUNDED":
+            raise ApiError(
+                409, "ADVANCE_ALREADY_REFUNDED", f"CustomerAdvance {sales_order_id} sudah direfund"
+            )
+        if advance.status != "OPEN" or advance.remaining_minor != advance.amount_minor:
+            raise ApiError(
+                422,
+                "ADVANCE_ALREADY_APPLIED",
+                f"CustomerAdvance {sales_order_id} sudah dipakai invoice dan tidak bisa direfund",
+            )
+
+        journal_entry_id = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES (:period, :posted_on, :memo) RETURNING id"
+            ),
+            {
+                "period": payload["refunded_on"][:7],
+                "posted_on": payload["refunded_on"],
+                "memo": f"Refund CustomerAdvance {sales_order_id}",
+            },
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO journal_lines (entry_id, account, debit_minor, credit_minor)"
+                " VALUES (:entry_id, 'CustomerAdvance', :amount, 0),"
+                " (:entry_id, 'Kas', 0, :amount)"
+            ),
+            {"entry_id": journal_entry_id, "amount": advance.amount_minor},
+        )
+        connection.execute(
+            text(
+                "UPDATE customer_advances SET remaining_minor = 0, status = 'REFUNDED',"
+                " refunded_on = :refunded_on WHERE id = :id"
+            ),
+            {"refunded_on": payload["refunded_on"], "id": advance.id},
+        )
+
+        response = {
+            "advance_id": advance.id,
+            "sales_order_id": sales_order_id,
+            "status": "REFUNDED",
+            "refunded_on": payload["refunded_on"],
+            "currency": "IDR",
+            "amount_minor": advance.amount_minor,
+            "journal_entry_id": journal_entry_id,
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": client_id,
+                "what": f"customer-advance-refund.post {sales_order_id}",
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+        return 201, response
+
+
+def post_customer_advance_refund(
+    *, payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
+) -> tuple[int, dict]:
+    return _insert_advance_refund(payload, key, payload_hash, client_id, request_id)
 
 
 def _insert_credit_note(

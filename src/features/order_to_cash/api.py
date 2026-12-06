@@ -15,6 +15,7 @@ from features.order_to_cash.repository import (
     credit_totals,
     post_credit_note,
     post_customer_advance,
+    post_customer_advance_refund,
     post_invoice,
     post_payment,
 )
@@ -111,6 +112,13 @@ class CustomerAdvanceRequest(BaseModel):
     amount_minor: int = Field(gt=0)
 
 
+class CustomerAdvanceRefundRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sales_order_id: str = Field(min_length=1)
+    refunded_on: date
+
+
 class DiscountItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -182,6 +190,26 @@ def create_customer_advance(
     )
     return JSONResponse(status_code=status, content=response)
 
+
+
+@router.post("/v1/customer-advance-refunds", status_code=201, responses=REFERENCE_ERRORS)
+def create_customer_advance_refund(
+    body: CustomerAdvanceRefundRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    client: Client = Depends(require_scope("ar:write")),
+) -> JSONResponse:
+    key = idempotency.require_key(idempotency_key)
+    payload = body.model_dump(mode="json")
+    payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    status, response = post_customer_advance_refund(
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        client_id=client.client_id,
+        request_id=request.state.request_id,
+    )
+    return JSONResponse(status_code=status, content=response)
 
 
 class CreditNoteRequest(BaseModel):
