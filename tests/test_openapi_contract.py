@@ -11,6 +11,7 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("POST", "/v1/credit-checks"): ("200", {"200", "400"}),
     ("POST", "/v1/discounts/calculate"): ("200", {"200", "400"}),
     ("POST", "/v1/customer-advances"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/customer-advance-refunds"): ("201", {"201", "400", "404", "409", "422"}),
     ("POST", "/v1/credit-notes"): ("201", {"201", "400", "404", "409", "422"}),
     ("GET", "/v1/reports/aging"): ("200", {"200", "400"}),
     ("POST", "/v1/payments"): ("201", {"201", "400", "404", "409", "422"}),

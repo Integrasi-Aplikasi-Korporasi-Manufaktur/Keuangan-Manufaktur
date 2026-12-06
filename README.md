@@ -332,6 +332,7 @@ Tabel indeks berikut adalah satu-satunya daftar endpoint. Contoh request dan res
 | POST | `/v1/credit-checks` | CRM | `ar:write` | — (stateless) | Cek exposure terhadap limit kredit |
 | POST | `/v1/discounts/calculate` | CRM | `ar:write` | — (stateless) | Hitung diskon quotation per item |
 | POST | `/v1/customer-advances` | CRM | `ar:write` | `customer-advance:{sales_order_id}` | Catat DP customer |
+| POST | `/v1/customer-advance-refunds` | CRM | `ar:write` | `customer-advance-refund:{sales_order_id}` | Refund DP saat SO batal (DP `OPEN` saja) |
 | POST | `/v1/invoices` | CRM | `ar:write` | `invoice:{sales_order_id}` | Terbitkan invoice saat SO `SHIPPED` |
 | POST | `/v1/credit-notes` | CRM | `ar:write` | `credit-note:{complaint_id}` | Potong piutang dari komplain kualitas |
 | GET | `/v1/reports/aging?as_of=YYYY-MM-DD` | CRM | `ar:write` | — | Aging piutang per customer |
@@ -400,6 +401,18 @@ Gagal: `400 DUPLICATE_PRODUCT` bila `product_id` berulang.
 ```
 
 Bila invoice untuk sales order itu sudah ada dan belum lunas, respons juga memuat `advance_applied_minor`, `applied_invoice_no`, dan `application_journal_entry_id`. Jurnal penerimaan `Dr Kas / Cr CustomerAdvance`; pemakaian `Dr CustomerAdvance / Cr Piutang`. Gagal: `409 ADVANCE_EXISTS`, `422 ADVANCE_CUSTOMER_MISMATCH`.
+
+###### `POST /v1/customer-advance-refunds`
+
+```json
+{"sales_order_id":"SO-DP-1","refunded_on":"2026-12-05"}
+```
+
+```json
+{"advance_id":1,"sales_order_id":"SO-DP-1","status":"REFUNDED","refunded_on":"2026-12-05","currency":"IDR","amount_minor":5000000,"journal_entry_id":7}
+```
+
+Nominal diambil dari `remaining_minor` DP, bukan dari body. Jurnal `Dr CustomerAdvance / Cr Kas`. Gagal: `404 ADVANCE_NOT_FOUND`, `409 ADVANCE_ALREADY_REFUNDED`, `422 ADVANCE_ALREADY_APPLIED` (DP sudah dipakai invoice).
 
 ###### `POST /v1/invoices`
 

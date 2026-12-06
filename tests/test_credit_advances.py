@@ -302,3 +302,52 @@ def test_advance_can_fully_cover_invoice() -> None:
     assert payload["outstanding_minor"] == 0
     assert callback_rows[1].url.endswith("/sales-orders/SO-DP-1/status")
     assert json.loads(callback_rows[1].payload_json) == {"status": "COMPLETED"}
+
+
+def refund(body: dict | None = None, key: str = "customer-advance-refund:SO-DP-1"):
+    return client.post(
+        "/v1/customer-advance-refunds",
+        json=body or {"sales_order_id": "SO-DP-1", "refunded_on": "2026-11-30"},
+        headers={**bearer(), "Idempotency-Key": key},
+    )
+
+
+def test_refund_reverses_open_advance_and_blocks_second_refund() -> None:
+    assert advance().status_code == 201
+    balance = scalar("SELECT remaining_minor FROM customer_advances WHERE sales_order_id = 'SO-DP-1'")
+
+    response = refund()
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "REFUNDED" and body["amount_minor"] == balance
+    assert scalar("SELECT status FROM customer_advances WHERE sales_order_id = 'SO-DP-1'") == "REFUNDED"
+    assert scalar("SELECT remaining_minor FROM customer_advances WHERE sales_order_id = 'SO-DP-1'") == 0
+    assert scalar(
+        "SELECT credit_minor FROM journal_lines WHERE account = 'Kas'"
+        " ORDER BY id DESC LIMIT 1"
+    ) == balance
+    again = refund(key="customer-advance-refund:SO-DP-1:second")
+    assert again.status_code == 409 and again.json()["error"]["code"] == "ADVANCE_ALREADY_REFUNDED"
+
+
+def test_refund_rejects_advance_already_applied_to_invoice() -> None:
+    assert advance().status_code == 201
+    assert create_invoice().status_code == 201  # SO-INV-1, bukan SO-DP-1
+    applied = client.post(
+        "/v1/customer-advances",
+        json={**ADVANCE, "sales_order_id": "SO-INV-1"},
+        headers={**bearer(), "Idempotency-Key": "customer-advance:SO-INV-1"},
+    )
+    assert applied.status_code == 201 and applied.json()["advance_applied_minor"] > 0
+
+    response = refund({"sales_order_id": "SO-INV-1", "refunded_on": "2026-11-30"},
+                      key="customer-advance-refund:SO-INV-1")
+
+    assert response.status_code == 422 and response.json()["error"]["code"] == "ADVANCE_ALREADY_APPLIED"
+
+
+def test_refund_unknown_advance_is_404() -> None:
+    response = refund({"sales_order_id": "SO-NONE", "refunded_on": "2026-11-30"},
+                      key="customer-advance-refund:SO-NONE")
+    assert response.status_code == 404 and response.json()["error"]["code"] == "ADVANCE_NOT_FOUND"

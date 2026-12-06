@@ -35,6 +35,7 @@ callbacks.start_worker()
 IDEMPOTENT_PATHS = {
     "/v1/budget-reservations",
     "/v1/credit-notes",
+    "/v1/customer-advance-refunds",
     "/v1/customer-advances",
     "/v1/goods-receipts",
     "/v1/invoices",
