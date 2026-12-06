@@ -14,10 +14,8 @@ from sqlalchemy import text
 from shared.db import engine
 
 
-def _decode(value, driver):
-    if isinstance(value, str):
-        return json.loads(value)
-    return value if value is not None else driver
+def _decode(value, empty):
+    return json.loads(value) if isinstance(value, str) else (value if value is not None else empty)
 
 
 def put_purchase_order(po_code: str, order: dict, connection=None) -> bool:
