@@ -1010,3 +1010,81 @@ tbody tr:last-child td {
     transition: none !important;
   }
 }
+
+/* Routed pages */
+
+.rail nav a.router-link-active {
+  color: var(--primary);
+  background: #eaf1ff;
+}
+
+.filters.slim {
+  grid-template-columns: 200px auto;
+}
+
+.integration-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.integration-head p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.panel-error {
+  margin: 0;
+  padding: 20px;
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--danger-bg);
+  display: grid;
+  gap: 4px;
+}
+
+.origin {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+}
+
+.origin.live {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: var(--success);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.pager-info {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pager-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .filters.slim {
+    grid-template-columns: 1fr;
+  }
+}

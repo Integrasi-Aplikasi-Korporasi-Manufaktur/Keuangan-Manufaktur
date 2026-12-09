@@ -1,0 +1,92 @@
+"""Proxy integrasi: section error terpisah, kredensial dari environment."""
+
+from __future__ import annotations
+
+import httpx
+
+from features.integration import service
+
+
+def test_crm_sections_isolated(monkeypatch):
+    monkeypatch.setenv("CRM_BASE_URL", "https://crm.example")
+    monkeypatch.setenv("CRM_API_KEY", "kunci")
+
+    def fake_request(method, url, *, headers=None, json=None):
+        if url.endswith("/v1/customers"):
+            return httpx.Response(200, json=[{"code": "CUST-001"}])
+        if url.endswith("/v1/sales-orders"):
+            return httpx.Response(500, json={"error": {"message": "rusak"}})
+        raise httpx.ConnectError("mati")
+
+    monkeypatch.setattr(service, "_request", fake_request)
+    body = service.crm_snapshot()
+    sections = body["sections"]
+
+    assert sections["customers"] == {"ok": True, "count": 1, "items": [{"code": "CUST-001"}]}
+    assert sections["sales_orders"]["ok"] is False
+    assert sections["sales_orders"]["error"] == {
+        "code": "PARTNER_ERROR",
+        "message": "rusak",
+        "status": 500,
+    }
+    assert sections["complaints"]["error"]["code"] == "PARTNER_UNREACHABLE"
+
+
+def test_hrm_token_failure_marks_both_sections(monkeypatch):
+    monkeypatch.setenv("HRM_BASE_URL", "https://hrm.example")
+
+    def fake_request(method, url, *, headers=None, json=None):
+        return httpx.Response(401, json={"detail": "client_secret salah"})
+
+    monkeypatch.setattr(service, "_request", fake_request)
+    sections = service.hrm_snapshot()["sections"]
+
+    for name in ("employees", "manpower"):
+        assert sections[name]["ok"] is False
+        assert sections[name]["error"]["status"] == 401
+        assert sections[name]["error"]["message"] == "client_secret salah"
+
+
+def test_hrm_lists_read_items_wrapper(monkeypatch):
+    monkeypatch.setenv("HRM_BASE_URL", "https://hrm.example")
+    monkeypatch.setenv("HRM_CLIENT_ID", "klien")
+    monkeypatch.setenv("HRM_CLIENT_SECRET", "rahasia")
+
+    def fake_request(method, url, *, headers=None, json=None):
+        if url.endswith("/oauth/token"):
+            return httpx.Response(200, json={"access_token": "tok"})
+        assert headers == {"Authorization": "Bearer tok"}
+        return httpx.Response(200, json={"total": 2, "items": [{"a": 1}, {"a": 2}]})
+
+    monkeypatch.setattr(service, "_request", fake_request)
+    sections = service.hrm_snapshot()["sections"]
+
+    assert sections["employees"]["count"] == 2
+    assert sections["manpower"]["count"] == 2
+
+
+def test_scm_products_and_mirror(monkeypatch):
+    monkeypatch.setenv("SCM_BASE_URL", "https://scm.example")
+    monkeypatch.setenv("SCM_API_KEY", "kunci-scm")
+
+    def fake_request(method, url, *, headers=None, json=None):
+        assert headers == {"X-API-Key": "kunci-scm"}
+        return httpx.Response(200, json={"data": [{"product_id": "AIR-001"}]})
+
+    monkeypatch.setattr(service, "_request", fake_request)
+    monkeypatch.setattr(
+        service,
+        "_mirror_rows",
+        lambda statement: [{"po_code": "PO-1", "created_at": "2026-12-01 00:00:00"}],
+    )
+    sections = service.scm_snapshot()["sections"]
+
+    assert sections["products"]["items"] == [{"product_id": "AIR-001"}]
+    assert sections["purchase_orders"]["items"][0]["po_code"] == "PO-1"
+    assert sections["vendor_bills"]["count"] == 1
+
+
+def test_missing_base_reports_config(monkeypatch):
+    monkeypatch.delenv("CRM_BASE_URL", raising=False)
+    sections = service.crm_snapshot()["sections"]
+    assert sections["customers"]["error"]["code"] == "CONFIG_MISSING"

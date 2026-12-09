@@ -2,7 +2,26 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+
+def _load_env_file() -> None:
+    """Isi environment dari .env saat app dijalankan di host; nilai yang sudah ada tidak ditimpa."""
+    path = Path(__file__).resolve().parents[2] / ".env"
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key and key not in os.environ:
+            os.environ[key] = value.strip().strip('"').strip("'")
+
+
+_load_env_file()
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
@@ -13,6 +32,7 @@ from sqlalchemy import text
 
 from features.budget.api import router as budget_router
 from features.dashboard.api import router as dashboard_router
+from features.integration.api import router as integration_router
 from features.ledger.api import router as ledger_router
 from features.vendor_payroll.api import router as vendor_router
 from features.order_to_cash import callbacks
@@ -26,6 +46,7 @@ WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 app = FastAPI(title="Keuangan Manufaktur", version="0.1.0")
 errors.install(app)
 app.include_router(dashboard_router)
+app.include_router(integration_router)
 app.include_router(invoice_router)
 app.include_router(ledger_router)
 app.include_router(budget_router)

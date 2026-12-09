@@ -171,7 +171,7 @@ def main() -> None:
     assert status == 200, profit
     status, balance = get(f"/v1/reports/balance-sheet?as_of={today.isoformat()}", finance)
     assert status == 200 and balance["balanced"] is True, balance
-    status, dashboard = get(f"/v1/dashboard?period={period}&limit=5", finance)
+    status, dashboard = get(f"/v1/dashboard?period={period}", finance)
     assert status == 200, dashboard
     print("reports", profit["profit_minor"], "neraca seimbang:", balance["balanced"])
     print("TEST DONE")

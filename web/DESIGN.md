@@ -34,7 +34,8 @@ IBM Plex Sans 400/500/600 (self-host, `src/assets/fonts/`). Dipilih karena karak
 - `.badge`: pil 12px dengan teks status; titik hanya menandai state nyata.
 - `.table`: header navy `#14263B` teks putih untuk tabel utama; header terang untuk panel sekunder. Angka rata kanan, `tabular-nums`. Baris memakai border 1px.
 - State wajib: hover, focus-visible, disabled, loading, kosong, galat. Empty state menyebut sebab dan langkah berikutnya.
-- Bagian dashboard: `#ringkasan` (laba, persamaan neraca, metrik kas/piutang/utang/anggaran/payroll/periode), `#piutang` (aging + tabel pelanggan), `#utang` (tabel vendor bill), `#pembayaran` (maker-checker), `#jurnal`, `#audit`.
+- Halaman: `/ringkasan` (laba, persamaan neraca, metrik kas/piutang/utang/anggaran/payroll/periode), `/piutang` (aging + tabel pelanggan), `/utang` (tabel vendor bill), `/pembayaran` (maker-checker), `/anggaran`, `/payroll`, `/jurnal`, `/audit`, dan `/integrasi/{crm,hrm,scm}`.
+- Tabel panjang memakai `.pager`: 20 baris per halaman, tombol Sebelumnya/Berikutnya, info rentang. Halaman integrasi menandai sumber tiap tabel dengan `.origin` (`API live` atau `cermin Keuangan`) dan menampilkan error per section, bukan data pengganti.
 - Mobile ≤720px: kolom periode jurnal dan kolom PO utang disembunyikan; tabel lain memakai `.table-wrap` yang dapat digeser horizontal. Aging menjadi grid 2×2, metrik menjadi grid otomatis.
 
 ## Gambar dan lisensi
