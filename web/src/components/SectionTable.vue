@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, toRef } from "vue";
+import { computed } from "vue";
 
 import { format } from "../format";
 import type { Column, IntegrationRow, IntegrationSection } from "../types";
@@ -8,6 +8,7 @@ import TablePager from "./TablePager.vue";
 
 const props = defineProps<{
   title: string;
+  source: string;
   origin: "live" | "cermin";
   section?: IntegrationSection;
   columns: Column[];
@@ -23,6 +24,7 @@ function cell(row: IntegrationRow, column: Column): string {
   const value = row[column.key];
   if (value === null || value === undefined) return "-";
   if (column.money) return `Rp ${format(Number(value))}`;
+  if (typeof value === "boolean") return value ? "Ya" : "Tidak";
   return String(value);
 }
 </script>
@@ -32,13 +34,13 @@ function cell(row: IntegrationRow, column: Column): string {
     <header class="panel-head">
       <h2>{{ title }}</h2>
       <span class="count">
-        <span class="origin" :class="origin">{{ origin === "live" ? "API live" : "cermin Keuangan" }}</span>
+        <span class="origin" :class="origin">{{ origin === "live" ? `Live dari ${source}` : "Tersimpan di Keuangan" }}</span>
         <template v-if="section?.ok"> · {{ section.count ?? 0 }} baris</template>
       </span>
     </header>
 
-    <p v-if="loading && !section" class="panel-empty">Memuat {{ title }}…</p>
-    <p v-else-if="section && !section.ok" class="panel-error" role="status">
+    <p v-if="loading && !section" class="panel-empty">Memuat {{ title.toLowerCase() }}…</p>
+    <p v-else-if="section && !section.ok" class="panel-note" role="status">
       {{ section.error?.message ?? "Sumber tidak dapat dibaca" }}
       <span v-if="section.error?.status" class="rid">HTTP {{ section.error.status }}</span>
     </p>
@@ -46,7 +48,7 @@ function cell(row: IntegrationRow, column: Column): string {
 
     <template v-else>
       <div class="table-wrap">
-        <table class="table-secondary">
+        <table>
           <thead>
             <tr>
               <th
@@ -72,12 +74,7 @@ function cell(row: IntegrationRow, column: Column): string {
           </tbody>
         </table>
       </div>
-      <TablePager
-        :page="page"
-        :pages="pages"
-        :total="total"
-        @update:page="page = $event"
-      />
+      <TablePager :page="page" :pages="pages" :total="total" @update:page="page = $event" />
     </template>
   </section>
 </template>

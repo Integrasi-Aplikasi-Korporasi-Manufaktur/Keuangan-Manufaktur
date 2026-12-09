@@ -97,3 +97,23 @@ export type Column = {
   numeric?: boolean;
   nowrap?: boolean;
 };
+
+export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type Approval = {
+  approval_id: number;
+  kind: string;
+  kind_label: string;
+  target: "CRM" | "HRM" | "SCM" | null;
+  status: ApprovalStatus;
+  requester: string;
+  reference: string;
+  amount_minor: number | null;
+  currency: string;
+  submitted_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  reason: string | null;
+  result: Record<string, unknown> | null;
+  request?: Record<string, unknown>;
+};
+export type ApprovalList = { items: Approval[]; counts: Record<ApprovalStatus, number> };
