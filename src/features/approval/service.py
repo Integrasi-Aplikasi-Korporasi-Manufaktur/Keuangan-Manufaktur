@@ -17,6 +17,7 @@ KINDS: dict[str, Kind] = {
     "INVOICE": Kind("Invoice penjualan", "CRM"),
     "CREDIT_NOTE": Kind("Credit note komplain", "CRM"),
     "CUSTOMER_ADVANCE": Kind("DP pelanggan", "CRM"),
+    "CUSTOMER_ADVANCE_REFUND": Kind("Refund DP pelanggan", "CRM"),
     "VENDOR_BILL": Kind("Tagihan vendor", "SCM"),
     "VENDOR_DEBIT_NOTE": Kind("Debit note vendor", "SCM"),
     "PAYROLL_ACCRUAL": Kind("Payroll accrual", "HRM"),
