@@ -76,6 +76,13 @@ def _seed() -> None:
             ),
             {"what": f"customer-advance.post {SO}"},
         )
+        connection.execute(
+            text(
+                "INSERT INTO callback_attempts (url, payload_json, idempotency_key, request_id)"
+                " VALUES ('http://crm/callback', '{}', :key, 'req-reset')"
+            ),
+            {"key": f"invoice:{SO}:created"},
+        )
 
 
 def test_dry_run_counts_without_deleting() -> None:
@@ -91,7 +98,7 @@ def test_dry_run_counts_without_deleting() -> None:
     assert counts["payments"] == 1
     assert counts["journal_entries"] == 2
     assert counts["idempotency_keys"] == 1
-    assert counts["audit_events"] == 1
+    assert counts["callback_attempts"] == 1
 
     with engine.connect() as connection:
         remaining = connection.execute(
@@ -104,3 +111,16 @@ def test_unknown_prefix_deletes_nothing() -> None:
     with engine.connect() as connection:
         plan = reset.build_plan(connection, ["SO-TIDAK-ADA"])
         assert reset.summarize(connection, plan) == {}
+
+
+def test_execute_deletes_callback_without_payment_id() -> None:
+    _seed()
+    with engine.begin() as connection:
+        plan = reset.build_plan(connection, ["SO-RESET-2026-01"])
+        deleted = reset.execute(connection, plan)
+        remaining = connection.execute(
+            text("SELECT count(*) FROM callback_attempts WHERE idempotency_key = :key"),
+            {"key": f"invoice:{SO}:created"},
+        ).scalar()
+    assert deleted["callback_attempts"] == 1
+    assert remaining == 0

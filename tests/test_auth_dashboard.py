@@ -167,3 +167,30 @@ def test_dashboard_survives_engine_restart() -> None:
     engine.dispose()
     after = client.get("/v1/dashboard", headers=headers).json()
     assert after == before
+
+
+def test_database_down_is_503_not_500(monkeypatch) -> None:
+    import features.dashboard.postgres as dashboard_postgres
+    import shared.auth as auth_module
+    import app.main as main_module
+    from sqlalchemy.exc import OperationalError
+
+    headers = bearer("fin-demo")
+
+    class Down:
+        def connect(self, *args, **kwargs):
+            raise OperationalError("SELECT 1", {}, Exception("down"))
+
+        def begin(self, *args, **kwargs):
+            raise OperationalError("SELECT 1", {}, Exception("down"))
+
+    monkeypatch.setattr(dashboard_postgres, "engine", Down())
+    monkeypatch.setattr(auth_module, "engine", Down())
+    monkeypatch.setattr(main_module, "engine", Down())
+    dashboard = client.get("/v1/dashboard", headers=headers)
+    assert dashboard.status_code == 503, dashboard.text
+    assert dashboard.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
+    token = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "demo"})
+    assert token.status_code == 503, token.text
+    assert token.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
+    assert client.get("/healthz").status_code == 503

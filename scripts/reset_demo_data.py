@@ -150,8 +150,14 @@ def build_plan(connection, prefixes: list[str]) -> dict[str, list[str] | dict[st
     keys += [f"invoice:{order}" for order in orders]
     keys += [f"production-cost:{order}" for order in orders]
     keys += [f"payment:INVOICE:{invoice_no}" for invoice_no in invoice_nos]
+    keys += [f"payment-approve:{row.id}" for row in payments]
     keys += [f"credit-note:{complaint}" for complaint in complaint_ids]
     keys += [f"vendor-debit-note:{complaint}" for complaint in complaint_ids]
+    # Callback invoice.created, sales-order-status, dan vendor-debit-note dikirim dengan payment_id NULL.
+    callback_keys = [f"invoice:{order}:created" for order in orders]
+    callback_keys += [f"sales-order-status:{order}" for order in orders]
+    callback_keys += [f"invoice:{order}:payment:{payment.id}" for order in orders for payment in payments]
+    callback_keys += [f"vendor-debit-note:{complaint}" for complaint in complaint_ids]
 
     audit = [f"customer-advance.post {order}" for order in orders]
     audit += [f"production-cost.post {order}" for order in orders]
@@ -170,6 +176,7 @@ def build_plan(connection, prefixes: list[str]) -> dict[str, list[str] | dict[st
         "complaint_ids": complaint_ids,
         "journal_ids": sorted(journal_ids),
         "keys": keys,
+        "callback_keys": callback_keys,
         "audit": audit,
     }
 
@@ -190,7 +197,10 @@ def _condition(plan: dict, table: str) -> tuple[str, dict]:
     if table == "vendor_debit_notes":
         return "complaint_id = ANY(:ids)", {"ids": plan["complaint_ids"]}
     if table == "callback_attempts":
-        return "payment_id = ANY(:ids)", {"ids": plan["payment_ids"]}
+        return (
+            "(payment_id = ANY(:ids) OR idempotency_key = ANY(:callback_keys))",
+            {"ids": plan["payment_ids"], "callback_keys": plan["callback_keys"]},
+        )
     if table == "journal_lines":
         return "entry_id = ANY(:ids)", {"ids": plan["journal_ids"]}
     if table == "journal_entries":
@@ -224,7 +234,7 @@ def summarize(connection, plan: dict) -> dict[str, int]:
         return result
     for table in DELETE_ORDER:
         where, params = _condition(plan, table)
-        if not next(iter(params.values())):
+        if not any(params.values()):
             result[table] = 0
             continue
         result[table] = int(
@@ -237,7 +247,7 @@ def execute(connection, plan: dict) -> dict[str, int]:
     result: dict[str, int] = {}
     for table in DELETE_ORDER:
         where, params = _condition(plan, table)
-        if not next(iter(params.values())):
+        if not any(params.values()):
             result[table] = 0
             continue
         result[table] = connection.execute(
@@ -250,7 +260,7 @@ def _snapshot(connection, plan: dict) -> dict[str, object]:
     snapshot: dict[str, object] = {"plan": plan, "tables": {}}
     for table in DELETE_ORDER:
         where, params = _condition(plan, table)
-        if not next(iter(params.values())):
+        if not any(params.values()):
             continue
         rows = connection.execute(text(f"SELECT * FROM {table} WHERE {where}"), params).mappings().all()
         snapshot["tables"][table] = [

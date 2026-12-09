@@ -7,6 +7,7 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 DEFAULT_CODES = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
@@ -53,6 +54,10 @@ def install(app: FastAPI) -> None:
     async def http_error_handler(request: Request, exc: StarletteHTTPException):
         code = DEFAULT_CODES.get(exc.status_code, "HTTP_ERROR")
         return envelope(exc.status_code, code, str(exc.detail), request_id(request))
+
+    @app.exception_handler(OperationalError)
+    async def database_unavailable_handler(request: Request, exc: OperationalError):
+        return envelope(503, "DATABASE_UNAVAILABLE", "PostgreSQL tidak dapat dijangkau", request_id(request))
 
     @app.exception_handler(Exception)
     async def unhandled_handler(request: Request, exc: Exception):
