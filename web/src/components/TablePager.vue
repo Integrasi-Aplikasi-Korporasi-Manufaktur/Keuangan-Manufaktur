@@ -1,0 +1,36 @@
+<script setup lang="ts">
+import { computed } from "vue";
+
+import { PAGE_SIZE } from "../usePager";
+
+const props = defineProps<{ page: number; pages: number; total: number }>();
+const emit = defineEmits<{ "update:page": [value: number] }>();
+
+const from = computed(() => (props.total === 0 ? 0 : (props.page - 1) * PAGE_SIZE + 1));
+const to = computed(() => Math.min(props.page * PAGE_SIZE, props.total));
+</script>
+
+<template>
+  <div v-if="total > 0" class="pager">
+    <span class="pager-info">Menampilkan {{ from }}–{{ to }} dari {{ total }}</span>
+    <div class="pager-actions">
+      <button
+        class="btn ghost"
+        type="button"
+        :disabled="page <= 1"
+        @click="emit('update:page', page - 1)"
+      >
+        Sebelumnya
+      </button>
+      <span class="pager-info">Halaman {{ page }} / {{ pages }}</span>
+      <button
+        class="btn ghost"
+        type="button"
+        :disabled="page >= pages"
+        @click="emit('update:page', page + 1)"
+      >
+        Berikutnya
+      </button>
+    </div>
+  </div>
+</template>

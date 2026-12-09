@@ -1,0 +1,204 @@
+"""Baca data hidup mitra lewat API mereka, dengan kredensial dari environment.
+
+Satu section gagal tidak menggagalkan section lain: tiap section membawa
+``ok`` sendiri sehingga UI bisa menampilkan error per tabel.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+from sqlalchemy import text
+
+from shared.db import engine
+
+TIMEOUT_SECONDS = 5.0
+# ngrok free menampilkan halaman peringatan untuk User-Agent browser.
+TRANSPORT_HEADERS = {"ngrok-skip-browser-warning": "true"}
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _section(items: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"ok": True, "count": len(items), "items": items}
+
+
+def _error(code: str, message: str, status: int | None = None) -> dict[str, Any]:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if status is not None:
+        error["status"] = status
+    return {"ok": False, "error": error}
+
+
+def _base(name: str) -> str:
+    return os.getenv(name, "").rstrip("/")
+
+
+def _request(
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+) -> httpx.Response:
+    with httpx.Client(timeout=TIMEOUT_SECONDS, headers=TRANSPORT_HEADERS) as client:
+        return client.request(method, url, headers=headers or {}, json=json)
+
+
+def _message(body: Any, status: int) -> str:
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and error.get("message"):
+            return str(error["message"])
+        if body.get("message"):
+            return str(body["message"])
+        if body.get("detail"):
+            return str(body["detail"])
+    return f"Mitra membalas HTTP {status}"
+
+
+def _read_list(
+    url: str,
+    headers: dict[str, str],
+    *,
+    items_key: str | None = None,
+    title: str,
+) -> dict[str, Any]:
+    try:
+        response = _request("GET", url, headers=headers)
+    except httpx.HTTPError as exc:
+        return _error("PARTNER_UNREACHABLE", f"{title} tidak dapat dijangkau: {type(exc).__name__}")
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if response.status_code >= 400:
+        return _error("PARTNER_ERROR", _message(body, response.status_code), response.status_code)
+    if items_key is not None:
+        items = body.get(items_key) if isinstance(body, dict) else None
+    elif isinstance(body, list):
+        items = body
+    else:
+        items = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        return _error("PARTNER_ERROR", f"{title} membalas bentuk data yang tidak dikenal")
+    return _section([item for item in items if isinstance(item, dict)])
+
+
+def _missing(name: str) -> dict[str, Any]:
+    return _error("CONFIG_MISSING", f"{name} belum diisi di environment")
+
+
+def crm_snapshot() -> dict[str, Any]:
+    base = _base("CRM_BASE_URL")
+    headers = {"X-API-Key": os.getenv("CRM_API_KEY", "")}
+    if not base:
+        missing = _missing("CRM_BASE_URL")
+        return {"source": "CRM", "fetched_at": _now(),
+                "sections": {"customers": missing, "sales_orders": missing, "complaints": missing}}
+    sections = {
+        "customers": _read_list(f"{base}/v1/customers", headers, title="CRM"),
+        "sales_orders": _read_list(f"{base}/v1/sales-orders", headers, title="CRM"),
+        "complaints": _read_list(f"{base}/v1/complaints", headers, title="CRM"),
+    }
+    return {"source": "CRM", "fetched_at": _now(), "sections": sections}
+
+
+def _hrm_token(base: str) -> tuple[str | None, dict[str, Any] | None]:
+    try:
+        response = _request(
+            "POST",
+            f"{base}/oauth/token",
+            json={
+                "client_id": os.getenv("HRM_CLIENT_ID", ""),
+                "client_secret": os.getenv("HRM_CLIENT_SECRET", ""),
+            },
+        )
+    except httpx.HTTPError as exc:
+        return None, _error("PARTNER_UNREACHABLE", f"HRM tidak dapat dijangkau: {type(exc).__name__}")
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if response.status_code >= 400 or not isinstance(body, dict) or not body.get("access_token"):
+        return None, _error("PARTNER_ERROR", _message(body, response.status_code), response.status_code)
+    return str(body["access_token"]), None
+
+
+def hrm_snapshot() -> dict[str, Any]:
+    base = _base("HRM_BASE_URL")
+    if not base:
+        missing = _missing("HRM_BASE_URL")
+        return {"source": "HRM", "fetched_at": _now(),
+                "sections": {"employees": missing, "manpower": missing}}
+    token, error = _hrm_token(base)
+    if error is not None:
+        return {"source": "HRM", "fetched_at": _now(),
+                "sections": {"employees": error, "manpower": dict(error)}}
+    headers = {"Authorization": f"Bearer {token}"}
+    sections = {
+        "employees": _read_list(
+            f"{base}/api/v1/external/employees", headers, items_key="items", title="HRM"
+        ),
+        "manpower": _read_list(
+            f"{base}/api/v1/external/manpower-requests", headers, items_key="items", title="HRM"
+        ),
+    }
+    return {"source": "HRM", "fetched_at": _now(), "sections": sections}
+
+
+def _mirror_rows(statement: str) -> list[dict[str, Any]]:
+    with engine.connect() as connection:
+        rows = connection.execute(text(statement)).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def _mirror_sections() -> dict[str, dict[str, Any]]:
+    queries = {
+        "purchase_orders": (
+            "SELECT po_code, supplier_code, total_minor, created_at"
+            " FROM scm_purchase_orders ORDER BY created_at DESC, po_code"
+        ),
+        "goods_receipts": (
+            "SELECT gr_code, po_code, ownership, created_at"
+            " FROM scm_goods_receipts ORDER BY created_at DESC, gr_code"
+        ),
+        "vendor_bills": (
+            "SELECT bill_no, po_code, bill_date, payable_minor, paid_minor, status"
+            " FROM vendor_bills ORDER BY bill_date DESC, id"
+        ),
+    }
+    sections: dict[str, dict[str, Any]] = {}
+    for name, statement in queries.items():
+        try:
+            rows = _mirror_rows(statement)
+        except Exception as exc:  # database cermin bisa belum dimigrasi
+            sections[name] = _error("MIRROR_ERROR", f"Cermin {name} gagal dibaca: {type(exc).__name__}")
+            continue
+        for row in rows:
+            for key, value in tuple(row.items()):
+                if hasattr(value, "isoformat"):
+                    row[key] = value.isoformat()
+        sections[name] = _section(rows)
+    return sections
+
+
+def scm_snapshot() -> dict[str, Any]:
+    base = _base("SCM_BASE_URL")
+    if not base:
+        missing = _missing("SCM_BASE_URL")
+        products = missing
+    else:
+        products = _read_list(
+            f"{base}/v1/scm/products",
+            {"X-API-Key": os.getenv("SCM_API_KEY", "")},
+            items_key="data",
+            title="SCM",
+        )
+    sections = {"products": products, **_mirror_sections()}
+    return {"source": "SCM", "fetched_at": _now(), "sections": sections}

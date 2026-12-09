@@ -1,0 +1,99 @@
+export type Line = { account: string; debit: number; credit: number };
+export type Entry = { period: string; date: string; memo: string; lines: Line[] };
+export type AuditEvent = {
+  who: string;
+  what: string;
+  before: unknown;
+  after: unknown;
+  request_id: string;
+};
+export type ProfitLoss = { period: string; revenue_minor: number; profit_minor: number };
+export type BalanceSheet = {
+  as_of: string;
+  total_assets_minor: number;
+  total_liabilities_equity_minor: number;
+  balanced: boolean;
+};
+export type Summary = {
+  cash_minor: number;
+  receivables_minor: number;
+  payables_minor: number;
+  pending_payments_count: number;
+  pending_payments_minor: number;
+  budget_remaining_minor: number;
+  period_status: string;
+};
+export type ReceivableCustomer = {
+  customer_id: string;
+  buckets_minor: Record<string, number>;
+  overdue_minor: number;
+  outstanding_minor: number;
+};
+export type Receivables = {
+  as_of: string;
+  buckets_minor: Record<string, number>;
+  customers: ReceivableCustomer[];
+};
+export type Bill = {
+  bill_no: string;
+  po_code: string;
+  bill_date: string;
+  payable_minor: number;
+  paid_minor: number;
+  outstanding_minor: number;
+  status: string;
+};
+export type PendingPayment = {
+  payment_id: number;
+  reference_type: string;
+  reference_id: string;
+  paid_on: string;
+  amount_minor: number;
+  maker: string;
+};
+export type PayrollAccrual = {
+  run_id: string;
+  period: string;
+  total_minor: number;
+  paid_minor: number;
+  status: string;
+  payment_status: string;
+};
+export type Dashboard = {
+  period: string;
+  as_of: string;
+  summary: Summary;
+  receivables: Receivables;
+  payables: { outstanding_minor: number; bills: Bill[] };
+  payments: { pending: PendingPayment[]; pending_count: number; pending_minor: number };
+  budgets: Record<string, number>;
+  payroll: { accruals: PayrollAccrual[]; outstanding_minor: number };
+  journal: Entry[];
+  audit: AuditEvent[];
+  profit_loss: ProfitLoss;
+  balance_sheet: BalanceSheet;
+};
+
+export type Problem = { code: string; message: string; request_id: string };
+
+export type IntegrationRow = Record<string, unknown>;
+export type IntegrationSection = {
+  ok: boolean;
+  count?: number;
+  items?: IntegrationRow[];
+  error?: { code: string; message: string; status?: number };
+};
+export type IntegrationResponse = {
+  source: string;
+  fetched_at: string;
+  sections: Record<string, IntegrationSection>;
+};
+export type IntegrationKind = "crm" | "hrm" | "scm";
+
+export type Column = {
+  key: string;
+  label: string;
+  money?: boolean;
+  numeric?: boolean;
+  nowrap?: boolean;
+};

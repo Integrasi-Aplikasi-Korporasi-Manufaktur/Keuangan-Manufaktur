@@ -14,7 +14,7 @@ from shared import journal
 from shared.db import engine
 
 
-def snapshot(*, period: str | None, as_of: str, limit: int = 50) -> dict[str, object]:
+def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
     day = date.fromisoformat(as_of)
     with engine.connect() as connection:
         rows = connection.execute(
@@ -26,9 +26,8 @@ def snapshot(*, period: str | None, as_of: str, limit: int = 50) -> dict[str, ob
         events = connection.execute(
             text(
                 "SELECT who, what, before_json, after_json, request_id FROM audit_events"
-                " ORDER BY id DESC LIMIT :limit"
-            ),
-            {"limit": limit},
+                " ORDER BY id DESC"
+            )
         ).all()
         receivable_rows = connection.execute(
             text(

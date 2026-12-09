@@ -123,6 +123,20 @@ const emptyDashboard = {
   audit: [],
 };
 
+const NAV = [
+  "Ringkasan",
+  "Piutang",
+  "Utang",
+  "Pembayaran",
+  "Anggaran",
+  "Payroll",
+  "Jurnal",
+  "Audit log",
+  "Integrasi CRM",
+  "Integrasi HRM",
+  "Integrasi SCM",
+];
+
 async function mockDashboard(page: Page, payload: unknown = dashboard) {
   await page.route("**/v1/dashboard*", (route) =>
     route.fulfill({
@@ -140,18 +154,18 @@ async function login(page: Page) {
   await expect(page.getByRole("heading", { name: "Laba bersih" })).toBeVisible();
 }
 
+async function go(page: Page, name: string) {
+  await page.getByRole("link", { name, exact: true }).click();
+}
+
 test("login, ringkasan, galat, dan logout", async ({ page }) => {
+  await mockDashboard(page);
   await login(page);
-  await expect(page.locator("#ringkasan").getByText("Pendapatan")).toBeVisible();
+  await expect(page.getByText("Pendapatan", { exact: true })).toBeVisible();
   await expect(page.getByText("Total aset")).toBeVisible();
   await expect(page.getByText("Liabilitas + ekuitas")).toBeVisible();
   await expect(page.locator(".summary-main .badge")).toContainText(/Neraca seimbang|Selisih Rp/);
-
-  await page.getByLabel("Limit audit").fill("999");
-  await page.getByRole("button", { name: "Terapkan" }).click();
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("PAYLOAD_INVALID");
-  await expect(alert).toContainText("request_id:");
+  await expect(page).toHaveURL(/\/ringkasan$/);
 
   await page.getByRole("button", { name: "Keluar" }).click();
   await expect(page.getByRole("heading", { name: "Masuk" })).toBeVisible();
@@ -159,13 +173,37 @@ test("login, ringkasan, galat, dan logout", async ({ page }) => {
   expect(stored).toBeNull();
 });
 
-test("kondisi kosong menampilkan pesan per bagian", async ({ page }) => {
+test("galat API tampil dengan request_id", async ({ page }) => {
+  await page.route("**/v1/dashboard*", (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      headers: { "X-Request-ID": "req-400" },
+      body: JSON.stringify({
+        error: { code: "PAYLOAD_INVALID", message: "parameter salah", request_id: "req-400" },
+      }),
+    }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Secret").fill("demo");
+  await page.getByRole("button", { name: "Masuk" }).click();
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("PAYLOAD_INVALID");
+  await expect(alert).toContainText("request_id: req-400");
+});
+
+test("kondisi kosong menampilkan pesan per halaman", async ({ page }) => {
   await mockDashboard(page, emptyDashboard);
   await login(page);
 
-  await expect(page.getByRole("heading", { name: "Belum ada data" })).toBeVisible();
+  await go(page, "Piutang");
   await expect(page.getByText("Belum ada piutang. Coba periode atau tanggal lain.")).toBeVisible();
-  await expect(page.getByText("Belum ada utang vendor. Coba periode lain.")).toBeVisible();
+
+  await go(page, "Utang");
+  await expect(page.getByText("Belum ada utang vendor.")).toBeVisible();
+
+  await go(page, "Pembayaran");
   await expect(page.getByText("Tidak ada pembayaran menunggu persetujuan.")).toBeVisible();
 });
 
@@ -202,6 +240,7 @@ test("foto login dan band dikirim sebagai WebP", async ({ page }) => {
   expect(partsResponse.headers()["content-type"]).toContain("image/webp");
   expect(await parts.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
+  await mockDashboard(page);
   await login(page);
   const band = page.locator(".band-photo");
   const bandSrc = await band.getAttribute("src");
@@ -215,44 +254,80 @@ test("jurnal dan audit merender data API", async ({ page }) => {
   await mockDashboard(page);
   await login(page);
 
-  await expect(page.getByRole("heading", { name: "Jurnal" })).toBeVisible();
+  await go(page, "Jurnal");
+  await expect(page.getByRole("heading", { level: 2, name: "Jurnal" })).toBeVisible();
   await expect(page.getByText("1 entri")).toBeVisible();
   for (const name of ["Periode", "Tanggal", "Memo", "Baris"]) {
-    await expect(page.locator("#jurnal").getByRole("columnheader", { name })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name })).toBeVisible();
   }
   await expect(page.getByText("2026-11-05")).toBeVisible();
-  await expect(page.locator("#jurnal").getByText("Piutang")).toBeVisible();
+  await expect(page.locator(".acct").filter({ hasText: "Piutang" })).toBeVisible();
   await expect(page.getByText("D 1.500.000")).toBeVisible();
-  await expect(page.locator("#jurnal").getByText("Pendapatan")).toBeVisible();
+  await expect(page.getByText("Pendapatan", { exact: true })).toBeVisible();
   await expect(page.getByText("K 1.500.000")).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await go(page, "Audit log");
+  await expect(page.getByRole("heading", { level: 2, name: "Audit log" })).toBeVisible();
   await expect(page.getByText("1 peristiwa")).toBeVisible();
   for (const name of ["Aktor", "Aksi", "Request ID"]) {
     await expect(page.getByRole("columnheader", { name })).toBeVisible();
   }
   await expect(page.getByText("invoice.created")).toBeVisible();
   await expect(page.getByText("req-1")).toBeVisible();
-  await expect(page.locator(".figure")).toContainText("1.500.000");
-  await expect(page.locator(".summary-main .badge")).toContainText("Neraca seimbang");
 });
 
-test("piutang, utang, dan pembayaran merender data API", async ({ page }) => {
+test("tabel 20 baris dan pager next/prev", async ({ page }) => {
+  await mockDashboard(page, {
+    ...dashboard,
+    audit: Array.from({ length: 25 }, (_, index) => ({
+      who: "fin-demo",
+      what: `event-${index + 1}`,
+      before: null,
+      after: null,
+      request_id: `req-${index + 1}`,
+    })),
+  });
+  await login(page);
+  await go(page, "Audit log");
+
+  await expect(page.getByText("Menampilkan 1–20 dari 25")).toBeVisible();
+  await expect(page.getByText("event-1", { exact: true })).toBeVisible();
+  await expect(page.getByText("event-21", { exact: true })).toBeHidden();
+
+  await page.getByRole("button", { name: "Berikutnya" }).click();
+  await expect(page.getByText("Menampilkan 21–25 dari 25")).toBeVisible();
+  await expect(page.getByText("event-21", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Sebelumnya" }).click();
+  await expect(page.getByText("Menampilkan 1–20 dari 25")).toBeVisible();
+});
+
+test("piutang, utang, pembayaran, anggaran, dan payroll merender data API", async ({ page }) => {
   await mockDashboard(page);
   await login(page);
 
-  await expect(page.getByRole("heading", { name: "Piutang" })).toBeVisible();
+  await go(page, "Piutang");
+  await expect(page.getByRole("heading", { level: 2, name: "Piutang" })).toBeVisible();
   await expect(page.getByText("CUST-001")).toBeVisible();
   await expect(page.getByText("1.500.000").first()).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "Utang vendor" })).toBeVisible();
+  await go(page, "Utang");
+  await expect(page.getByRole("heading", { level: 2, name: "Utang vendor" })).toBeVisible();
   await expect(page.getByText("INV-SUP-001")).toBeVisible();
   await expect(page.getByText("PO-001")).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "Pembayaran menunggu" })).toBeVisible();
+  await go(page, "Pembayaran");
+  await expect(page.getByRole("heading", { level: 2, name: "Pembayaran menunggu" })).toBeVisible();
   await expect(page.getByText("#1")).toBeVisible();
   await expect(page.getByText("500.000").first()).toBeVisible();
-  await expect(page.getByText("OPEN")).toBeVisible();
+
+  await go(page, "Anggaran");
+  await expect(page.getByRole("heading", { level: 2, name: "Anggaran" })).toBeVisible();
+  await expect(page.getByText("WH-01")).toBeVisible();
+
+  await go(page, "Payroll");
+  await expect(page.getByRole("heading", { level: 2, name: "Payroll" })).toBeVisible();
+  await expect(page.getByText("PAY-2026-11")).toBeVisible();
 });
 
 test("neraca tidak seimbang menampilkan selisih", async ({ page }) => {
@@ -286,22 +361,61 @@ test("state memuat tampil saat data lambat", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Laba bersih" })).toBeVisible();
 });
 
-test("filter mengirim period, as_of, dan limit", async ({ page }) => {
+test("filter per halaman mengirim period dan as_of", async ({ page }) => {
   await mockDashboard(page);
   await login(page);
-  const requested = page.waitForRequest(
-    (request) =>
-      request.url().includes("/v1/dashboard?") &&
-      request.url().includes("period=2026-10") &&
-      request.url().includes("as_of=2026-10-31") &&
-      request.url().includes("limit=10"),
-  );
 
+  await go(page, "Jurnal");
+  const periodRequest = page.waitForRequest(
+    (request) =>
+      request.url().includes("/v1/dashboard?") && request.url().includes("period=2026-10"),
+  );
   await page.getByLabel("Periode").fill("2026-10");
-  await page.getByLabel("Per tanggal").fill("2026-10-31");
-  await page.getByLabel("Limit audit").fill("10");
   await page.getByRole("button", { name: "Terapkan" }).click();
-  await requested;
+  await periodRequest;
+  await expect(page).toHaveURL(/period=2026-10/);
+
+  await go(page, "Piutang");
+  const dateRequest = page.waitForRequest(
+    (request) =>
+      request.url().includes("/v1/dashboard?") && request.url().includes("as_of=2026-10-31"),
+  );
+  await page.getByLabel("Per tanggal").fill("2026-10-31");
+  await page.getByRole("button", { name: "Terapkan" }).click();
+  await dateRequest;
+});
+
+test("halaman integrasi menampilkan data live dan error per section", async ({ page }) => {
+  await page.route("**/v1/integration/crm", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: "CRM",
+        fetched_at: "2026-12-09T03:00:00+00:00",
+        sections: {
+          customers: {
+            ok: true,
+            count: 1,
+            items: [{ code: "CUST-001", name: "PT Uji", customer_type: "B2B", credit_limit_minor: 1_000_000, is_active: true }],
+          },
+          sales_orders: {
+            ok: false,
+            error: { code: "PARTNER_UNREACHABLE", message: "CRM tidak dapat dijangkau" },
+          },
+          complaints: { ok: true, count: 0, items: [] },
+        },
+      }),
+    }),
+  );
+  await mockDashboard(page);
+  await login(page);
+  await go(page, "Integrasi CRM");
+
+  await expect(page.getByRole("heading", { level: 2, name: "Pelanggan CRM" })).toBeVisible();
+  await expect(page.getByText("PT Uji")).toBeVisible();
+  await expect(page.getByText("CRM tidak dapat dijangkau")).toBeVisible();
+  await expect(page.getByText("Tidak ada data.")).toBeVisible();
 });
 
 test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page }) => {
@@ -317,22 +431,22 @@ test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page 
   await page.getByLabel("Secret").fill("demo");
   await page.getByRole("button", { name: "Masuk" }).click();
   await expect(page.getByRole("heading", { name: "Laba bersih" })).toBeVisible();
-  for (const name of ["Ringkasan", "Piutang", "Utang", "Pembayaran", "Jurnal", "Audit log"]) {
+
+  for (const name of NAV) {
     await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
   }
   await expect(page.getByRole("button", { name: "Keluar" })).toBeVisible();
-  await expect(page.locator("#piutang").getByRole("heading", { name: "Piutang" })).toBeVisible();
+
+  await go(page, "Jurnal");
   await expect(page.getByRole("columnheader", { name: "Periode" })).toBeHidden();
   await expect(page.getByText("D 1.500.000")).toBeVisible();
 
-  for (const name of ["Ringkasan", "Piutang", "Utang", "Pembayaran", "Jurnal", "Audit log"]) {
+  for (const name of ["Ringkasan", "Piutang", "Jurnal"]) {
     const box = await page.getByRole("link", { name, exact: true }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
-  for (const name of ["Keluar"]) {
-    const box = await page.getByRole("button", { name }).boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-  }
+  const logoutBox = await page.getByRole("button", { name: "Keluar" }).boundingBox();
+  expect(logoutBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   const periodBox = await page.getByLabel("Periode").boundingBox();
   expect(periodBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
@@ -343,6 +457,7 @@ test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page 
 });
 
 test("keyboard mencapai navigasi dan fokus terlihat", async ({ page }) => {
+  await mockDashboard(page);
   await login(page);
   await page.keyboard.press("Tab");
 
@@ -360,7 +475,7 @@ test("keyboard mencapai navigasi dan fokus terlihat", async ({ page }) => {
   expect(focus.outlineWidth).toBe("2px");
 
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#ringkasan$/);
+  await expect(page).toHaveURL(/\/ringkasan$/);
 });
 
 test("prefers-reduced-motion mematikan transisi", async ({ page }) => {
