@@ -458,14 +458,41 @@ def _insert_advance(
         return 201, response
 
 
+def _advance_shape(value: dict) -> str:
+    return f"{value.get('customer_id', '?')}/{value.get('amount_minor', '?')}/{value.get('received_on', '?')}"
+
+
+def _enrich_advance_conflict(exc: ApiError, key: str, payload: dict) -> ApiError:
+    """Sebutkan nilai tersimpan vs yang diterima agar 409 bisa didiagnosis dari respons."""
+    if exc.code != "IDEMPOTENCY_CONFLICT":
+        return exc
+    with engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT response_json FROM idempotency_keys WHERE key = :key"),
+            {"key": key},
+        ).first()
+    stored = json.loads(row.response_json) if row is not None else {}
+    return ApiError(
+        409,
+        exc.code,
+        f"payload berbeda untuk {key}: tersimpan {_advance_shape(stored)},"
+        f" diterima {_advance_shape(payload)}",
+    )
+
+
 def post_customer_advance(
     *, payload: dict, key: str, payload_hash: str, client_id: str, request_id: str
 ) -> tuple[int, dict]:
     try:
         return _insert_advance(payload, key, payload_hash, client_id, request_id)
+    except ApiError as exc:
+        raise _enrich_advance_conflict(exc, key, payload) from None
     except IntegrityError:
-        with engine.connect() as connection:
-            stored = idempotency.read(connection, key, payload_hash)
+        try:
+            with engine.connect() as connection:
+                stored = idempotency.read(connection, key, payload_hash)
+        except ApiError as exc:
+            raise _enrich_advance_conflict(exc, key, payload) from None
         if stored is not None:
             return stored
         raise ApiError(

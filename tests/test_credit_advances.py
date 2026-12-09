@@ -159,6 +159,9 @@ def test_advance_conflicts_are_409() -> None:
 
     assert same_key.status_code == 409
     assert same_key.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+    message = same_key.json()["error"]["message"]
+    assert "tersimpan CUST-01/5000000/2026-11-29" in message
+    assert "diterima CUST-01/6000000/2026-11-29" in message
     assert new_key.status_code == 409
     assert new_key.json()["error"]["code"] == "ADVANCE_EXISTS"
 
