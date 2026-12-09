@@ -2,25 +2,32 @@
 import { computed, onMounted, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
-import { clearSession, dashboard, loadDashboard, session } from "../store";
+import { approvals, clearSession, dashboard, loadDashboard, refreshApprovalCount, session } from "../store";
 
 const NAV = [
-  { to: "/ringkasan", label: "Ringkasan" },
-  { to: "/piutang", label: "Piutang" },
-  { to: "/utang", label: "Utang" },
-  { to: "/pembayaran", label: "Pembayaran" },
-  { to: "/anggaran", label: "Anggaran" },
-  { to: "/payroll", label: "Payroll" },
-  { to: "/jurnal", label: "Jurnal" },
-  { to: "/audit", label: "Audit log" },
-  { to: "/integrasi/crm", label: "Integrasi CRM" },
-  { to: "/integrasi/hrm", label: "Integrasi HRM" },
-  { to: "/integrasi/scm", label: "Integrasi SCM" },
+  {
+    group: "",
+    items: [
+      { to: "/ringkasan", label: "Ringkasan", match: "/ringkasan" },
+      { to: "/persetujuan", label: "Persetujuan", match: "/persetujuan", badge: true },
+    ],
+  },
+  {
+    group: "Transaksi",
+    items: [
+      { to: "/piutang", label: "Piutang", match: "/piutang" },
+      { to: "/utang", label: "Utang & pembayaran", match: "/utang" },
+      { to: "/anggaran", label: "Anggaran & payroll", match: "/anggaran" },
+    ],
+  },
+  { group: "Pembukuan", items: [{ to: "/jurnal", label: "Jurnal & audit", match: "/jurnal" }] },
+  { group: "Mitra", items: [{ to: "/integrasi/crm", label: "Integrasi", match: "/integrasi" }] },
 ];
 
 const route = useRoute();
 const router = useRouter();
 const title = computed(() => (route.meta.title as string | undefined) ?? "Keuangan");
+const description = computed(() => (route.meta.description as string | undefined) ?? "");
 
 function currentQuery() {
   return {
@@ -34,8 +41,11 @@ function reload() {
   void loadDashboard(currentQuery());
 }
 
-onMounted(reload);
-watch(() => [route.query.period, route.query.as_of], reload);
+onMounted(() => {
+  reload();
+  void refreshApprovalCount();
+});
+watch(() => [route.path, route.query.period, route.query.as_of], reload);
 
 function logout() {
   clearSession();
@@ -61,39 +71,38 @@ function logout() {
       </div>
 
       <nav aria-label="Bagian dashboard">
-        <RouterLink v-for="item in NAV" :key="item.to" :to="item.to">{{ item.label }}</RouterLink>
+        <div v-for="section in NAV" :key="section.group" class="nav-group">
+          <p v-if="section.group" class="nav-label">{{ section.group }}</p>
+          <RouterLink
+            v-for="item in section.items"
+            :key="item.to"
+            :to="item.to"
+            :class="{ current: route.path.startsWith(item.match) }"
+          >
+            {{ item.label }}
+            <span v-if="'badge' in item && approvals.pending" class="nav-badge" :aria-label="`${approvals.pending} menunggu`">{{ approvals.pending }}</span>
+          </RouterLink>
+        </div>
       </nav>
 
       <div class="rail-foot">
-        <span class="session">Sesi aktif · {{ session.clientLabel }}</span>
+        <span class="session">Masuk sebagai <b>{{ session.clientLabel }}</b></span>
         <button class="btn ghost" type="button" @click="logout">Keluar</button>
       </div>
     </aside>
 
     <div class="workspace">
       <header class="topbar">
-        <p class="org">PT Panata Jaya Mandiri</p>
+        <p class="org">PT Panata Jaya Mandiri · Divisi Keuangan</p>
         <a class="topline" href="/docs" target="_blank" rel="noreferrer">Dokumentasi API</a>
       </header>
 
-      <div class="band">
-        <img
-          class="band-photo"
-          src="../assets/img/factory-line.webp"
-          alt=""
-          width="1280"
-          height="853"
-        />
-        <div class="band-inner">
-          <div>
-            <h1>{{ title }}</h1>
-            <p>PT Panata Jaya Mandiri · Divisi Keuangan</p>
-          </div>
-          <p class="band-note">Ilustrasi lini perakitan otomotif</p>
-        </div>
-      </div>
-
       <div class="content">
+        <header class="page-head">
+          <h1>{{ title }}</h1>
+          <p v-if="description">{{ description }}</p>
+        </header>
+
         <p v-if="dashboard.problem" class="alert" role="alert">
           <strong>{{ dashboard.problem.code }}</strong> {{ dashboard.problem.message }}
           <span class="rid">request_id: {{ dashboard.problem.request_id }}</span>
@@ -103,24 +112,6 @@ function logout() {
 
         <RouterView />
       </div>
-
-      <footer class="credits">
-        <p>
-          Foto lini perakitan oleh
-          <a
-            href="https://commons.wikimedia.org/wiki/File:002_Production_line_-_car_assembly_line_in_General_Motors_Manufacturing_Poland_-_Gliwice,_Poland.jpg"
-            target="_blank"
-            rel="noreferrer"
-            >Marek Ślusarczyk</a
-          >, CC BY 3.0; foto suku cadang oleh
-          <a
-            href="https://commons.wikimedia.org/wiki/File:Car_engine_part_shows_details_of_throttle_body_and_surrounding_components_during_a_repair_in_a_garage.jpg"
-            target="_blank"
-            rel="noreferrer"
-            >Shixart1985</a
-          >, CC BY 2.0, Wikimedia Commons. Ilustrasi, bukan aset PT Panata Jaya Mandiri.
-        </p>
-      </footer>
     </div>
   </div>
 </template>

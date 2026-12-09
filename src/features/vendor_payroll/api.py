@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from features.approval import service as approval
 from features.vendor_payroll import repository
 from shared import idempotency
 from shared.auth import Client, require_scope
@@ -115,6 +116,23 @@ def _respond(result: tuple[int, dict]) -> JSONResponse:
     return JSONResponse(status_code=status, content=response)
 
 
+def _gated(kind: str, post, *, payload: dict, key: str, payload_hash: str, actor: str,
+           request_id: str, reference: str, amount_minor: int | None) -> JSONResponse:
+    args = {
+        "payload": payload,
+        "key": key,
+        "payload_hash": payload_hash,
+        "actor": actor,
+        "request_id": request_id,
+    }
+    return _respond(
+        approval.gate(kind, args=args, reference=reference, amount_minor=amount_minor, execute=lambda a: post(**a))
+    )
+
+
+PENDING_APPROVAL = {202: {"description": "Masuk antrean persetujuan manual Keuangan"}}
+
+
 @router.post("/v1/purchase-orders", status_code=201, responses=LINKED_ERRORS)
 def create_purchase_order(
     body: PurchaseOrderRequest,
@@ -155,7 +173,7 @@ def create_goods_receipt(
     )
 
 
-@router.post("/v1/vendor-bills", status_code=201, responses=LINKED_ERRORS)
+@router.post("/v1/vendor-bills", status_code=201, responses={**PENDING_APPROVAL, **LINKED_ERRORS})
 def create_vendor_bill(
     body: VendorBillRequest,
     request: Request,
@@ -164,14 +182,16 @@ def create_vendor_bill(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payload(body)
-    return _respond(
-        repository.post_vendor_bill(
-            payload=payload,
-            key=key,
-            payload_hash=payload_hash,
-            actor=client.client_id,
-            request_id=request.state.request_id,
-        )
+    return _gated(
+        "VENDOR_BILL",
+        repository.post_vendor_bill,
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        actor=client.client_id,
+        request_id=request.state.request_id,
+        reference=payload["supplier_invoice_no"],
+        amount_minor=sum(item["qty"] * item["unit_price_minor"] for item in payload["items"]),
     )
 
 
@@ -215,7 +235,7 @@ def create_production_cost(
     )
 
 
-@router.post("/v1/vendor-debit-notes", status_code=201, responses=WRITE_ERRORS)
+@router.post("/v1/vendor-debit-notes", status_code=201, responses={**PENDING_APPROVAL, **WRITE_ERRORS})
 def create_vendor_debit_note(
     body: VendorDebitNoteRequest,
     request: Request,
@@ -224,14 +244,16 @@ def create_vendor_debit_note(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payload(body)
-    return _respond(
-        repository.post_vendor_debit_note(
-            payload=payload,
-            key=key,
-            payload_hash=payload_hash,
-            actor=client.client_id,
-            request_id=request.state.request_id,
-        )
+    return _gated(
+        "VENDOR_DEBIT_NOTE",
+        repository.post_vendor_debit_note,
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        actor=client.client_id,
+        request_id=request.state.request_id,
+        reference=payload["complaint_id"],
+        amount_minor=None,
     )
 
 
@@ -374,7 +396,7 @@ def _payroll_payload(body: PayrollAccrualRequest) -> tuple[dict, str]:
     )
 
 
-@router.post("/v1/payroll-accruals", status_code=201, responses=WRITE_ERRORS)
+@router.post("/v1/payroll-accruals", status_code=201, responses={**PENDING_APPROVAL, **WRITE_ERRORS})
 def create_payroll_accrual(
     body: PayrollAccrualRequest,
     request: Request,
@@ -383,14 +405,16 @@ def create_payroll_accrual(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payroll_payload(body)
-    return _respond(
-        repository.post_payroll_accrual(
-            payload=payload,
-            key=key,
-            payload_hash=payload_hash,
-            actor=client.client_id,
-            request_id=request.state.request_id,
-        )
+    return _gated(
+        "PAYROLL_ACCRUAL",
+        repository.post_payroll_accrual,
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        actor=client.client_id,
+        request_id=request.state.request_id,
+        reference=payload["payroll_run_id"],
+        amount_minor=payload["total_minor"],
     )
 
 

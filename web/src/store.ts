@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 
-import { failure, fetchDashboard, ProblemError } from "./api";
+import { failure, fetchApprovals, fetchDashboard, ProblemError } from "./api";
 import type { Dashboard, Problem } from "./types";
 
 const TOKEN_KEY = "keuangan.token";
@@ -59,5 +59,18 @@ export async function loadDashboard(params: { period?: string; asOf?: string }, 
     }
   } finally {
     if (current === sequence) dashboard.loading = false;
+  }
+}
+
+// Jumlah permintaan mitra yang menunggu persetujuan, untuk badge menu dan Ringkasan.
+export const approvals = reactive({ pending: 0 as number | null });
+
+export async function refreshApprovalCount() {
+  if (!session.token) return;
+  try {
+    const list = await fetchApprovals(session.token, "PENDING");
+    approvals.pending = list.counts.PENDING;
+  } catch {
+    approvals.pending = null;
   }
 }

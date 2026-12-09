@@ -1,6 +1,6 @@
 # Bahasa visual dashboard Keuangan
 
-Kontrak visual untuk `web/`. Sumber keputusan: [ADR 0008](../docs/adr/0008-bahasa-visual-dashboard.md). Ubah token di sini dan di `src/style.css` pada commit yang sama.
+Kontrak visual untuk `web/`. Sumber keputusan: [ADR 0008](../docs/adr/0008-bahasa-visual-dashboard.md) (token, tipografi) dan [ADR 0009](../docs/adr/0009-struktur-menu-dan-persetujuan.md) (menu, kepala halaman, persetujuan). Ubah token di sini dan di `src/style.css` pada commit yang sama.
 
 ## Token
 
@@ -14,9 +14,9 @@ Kontrak visual untuk `web/`. Sumber keputusan: [ADR 0008](../docs/adr/0008-bahas
 | control | `#7D93AA` | batas input/select (3:1) |
 | primary | `#2563EB` | aksi, tautan, fokus |
 | primary-hover | `#1D4ED8` | hover aksi |
-| accent | `#F97316` | fill penanda manufaktur; teks navy, jangan teks putih |
+| accent | `#F97316` | badge jumlah menu Persetujuan, batang umur 31–60; teks navy, jangan teks putih |
 | accent-strong | `#EA580C` | mark gear; 3,56:1 di putih |
-| navy | `#14263B` | header tabel, band, panel login |
+| navy | `#14263B` | label mitra, panel login |
 | success / bg | `#157347` / `#E7F5EC` | neraca seimbang |
 | warning / bg | `#B45309` / `#FEF3E2` | status menunggu |
 | danger / bg | `#B42318` / `#FDECEC` | galat, neraca tidak seimbang |
@@ -29,20 +29,22 @@ IBM Plex Sans 400/500/600 (self-host, `src/assets/fonts/`). Dipilih karena karak
 
 ## Komponen
 
-- `.btn` primer: fill `primary`, teks putih, tinggi 40px (44px pada ≤960px), radius 6px. `.btn.ghost`: surface + border.
-- `.card`: surface, border 1px, radius 10px, padding 20–24px, tanpa shadow.
-- `.badge`: pil 12px dengan teks status; titik hanya menandai state nyata.
-- `.table`: header navy `#14263B` teks putih untuk tabel utama; header terang untuk panel sekunder. Angka rata kanan, `tabular-nums`. Baris memakai border 1px.
+- `.btn` primer: fill `primary`, teks putih, tinggi 40px (44px pada ≤960px), radius 6px. `.btn.ghost`: surface + border. `.btn.danger` hanya untuk mengirim penolakan. `.btn.small` 34px di dalam panel.
+- `.card`, `.panel`, `.kpi`, `.stats`: surface, border 1px, radius 10px, tanpa shadow.
+- `.badge`: pil 12px berlabel Indonesia dengan nada `success`/`warning`/`danger`/netral (`StatusBadge.vue`, peta di `src/status.ts`). Kode asli di `title`.
+- Tabel: satu gaya header terang (`canvas`, teks `muted`). Angka rata kanan, `tabular-nums`. Nol di tabel piutang ditulis `–`.
+- `.tabs` (`TabBar.vue`) untuk Jurnal/Audit dan Menunggu/Riwayat; tab aktif bergaris bawah `primary`.
+- `.toolbar` (`QueryFilters.vue`): filter sebaris tanpa kartu, tombol Reset muncul bila filter aktif.
 - State wajib: hover, focus-visible, disabled, loading, kosong, galat. Empty state menyebut sebab dan langkah berikutnya.
-- Halaman: `/ringkasan` (laba, persamaan neraca, metrik kas/piutang/utang/anggaran/payroll/periode), `/piutang` (aging + tabel pelanggan), `/utang` (tabel vendor bill), `/pembayaran` (maker-checker), `/anggaran`, `/payroll`, `/jurnal`, `/audit`, dan `/integrasi/{crm,hrm,scm}`.
-- Tabel panjang memakai `.pager`: 20 baris per halaman, tombol Sebelumnya/Berikutnya, info rentang. Halaman integrasi menandai sumber tiap tabel dengan `.origin` (`API live` atau `cermin Keuangan`) dan menampilkan error per section, bukan data pengganti.
-- Mobile ≤720px: kolom periode jurnal dan kolom PO utang disembunyikan; tabel lain memakai `.table-wrap` yang dapat digeser horizontal. Aging menjadi grid 2×2, metrik menjadi grid otomatis.
+- Kepala halaman: `h1` 24px dan satu kalimat isi halaman dari `meta.description` di `router.ts`. Tidak ada band foto.
+- Halaman: `/ringkasan` (kartu posisi, laba rugi, neraca, Perlu tindakan), `/persetujuan` (permintaan mitra dan pembayaran maker-checker), `/piutang` (batang umur + tabel pelanggan), `/utang` (tagihan vendor + pembayaran menunggu), `/anggaran` (meter per cost center + payroll), `/jurnal` (tab Jurnal dan Audit log), `/integrasi/{crm,hrm,scm}` (kartu status mitra, arah data, tabel).
+- Tabel panjang memakai `.pager`: 20 baris per halaman, hanya muncul bila lebih dari satu halaman. Tabel integrasi menandai sumber dengan `.origin` (`Live dari CRM/HRM/SCM` atau `Tersimpan di Keuangan`); mitra offline tampil sebagai `.offline` (warning), bukan blok merah.
+- Mobile ≤720px: kolom PO dan kolom proporsi anggaran disembunyikan; tabel lain memakai `.table-wrap` yang dapat digeser horizontal. Kartu dan legenda menjadi dua kolom atau satu kolom.
 
 ## Gambar dan lisensi
 
-- `src/assets/img/factory-line.webp` — "002 Production line – car assembly line in General Motors Manufacturing Poland – Gliwice, Poland" oleh Marek Ślusarczyk (Tupungato), CC BY 3.0, Wikimedia Commons. WebP 1280×853.
 - `src/assets/img/parts.webp` — "Car engine part shows details of throttle body…" oleh Shixart1985, CC BY 2.0, Wikimedia Commons. WebP 1280×853.
-- Kredit dan tautan sumber wajib tampil di footer. Foto adalah ilustrasi, bukan aset PT Panata Jaya Mandiri.
+- Kredit dan tautan sumber wajib tampil di footer halaman login. Foto adalah ilustrasi, bukan aset PT Panata Jaya Mandiri.
 - Font IBM Plex Sans: SIL Open Font License 1.1, https://github.com/IBM/plex.
 
 ## Prinsip shadcn yang dipakai tanpa dependency

@@ -1,0 +1,206 @@
+"""Seam HTTP persetujuan manual: antrean 202, setujui, tolak, idempotensi, callback pemohon."""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.main import app
+from shared.db import engine
+
+client = TestClient(app)
+INVOICE = {
+    "sales_order_id": "SO-APR-1",
+    "customer_id": "CUST-01",
+    "invoice_date": "2026-11-29",
+    "term_days": 30,
+    "items": [{"description": "Bracket", "quantity": 2, "unit_price_minor": 5_000_000}],
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length) or b"{}")
+        self.server.requests.append({"method": self.command, "path": self.path, "body": body})
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_PATCH = do_POST
+
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+
+@pytest.fixture
+def crm(monkeypatch):
+    monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "ALL")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.requests = []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("CRM_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def bearer(client_id: str) -> dict[str, str]:
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def request_invoice(body: dict | None = None, key: str = "invoice:SO-APR-1"):
+    return client.post(
+        "/v1/invoices",
+        json=body or INVOICE,
+        headers={**bearer("crm-kel7"), "Idempotency-Key": key},
+    )
+
+
+def scalar(query: str) -> int:
+    with engine.connect() as connection:
+        return connection.execute(text(query)).scalar_one()
+
+
+def test_gated_invoice_waits_then_posts_on_approve(crm) -> None:
+    pending = request_invoice()
+    assert pending.status_code == 202, pending.text
+    body = pending.json()
+    assert body["status"] == "PENDING"
+    assert body["kind"] == "INVOICE"
+    assert body["reference"] == "SO-APR-1"
+    assert body["amount_minor"] == 11_100_000
+    assert body["status_url"] == f"/v1/approvals/{body['approval_id']}"
+    assert scalar("SELECT count(*) FROM invoices") == 0
+    assert scalar("SELECT count(*) FROM journal_entries") == 0
+
+    # Kirim ulang selama menunggu: jawaban sama, tidak membuat antrean kedua.
+    again = request_invoice()
+    assert again.status_code == 202
+    assert again.json()["approval_id"] == body["approval_id"]
+    assert scalar("SELECT count(*) FROM approval_requests") == 1
+
+    listed = client.get("/v1/approvals?status=PENDING", headers=bearer("fin-demo")).json()
+    assert listed["counts"]["PENDING"] == 1
+    assert listed["items"][0]["request"]["sales_order_id"] == "SO-APR-1"
+
+    approved = client.post(f"/v1/approvals/{body['approval_id']}/approve", headers=bearer("fin-demo"))
+    assert approved.status_code == 200, approved.text
+    decision = approved.json()
+    assert decision["status"] == "APPROVED"
+    assert decision["decided_by"] == "fin-demo"
+    assert decision["result"]["invoice_no"] == "INV-SO-APR-1"
+    assert scalar("SELECT count(*) FROM invoices") == 1
+    # Invoice tetap atas nama pemohon CRM, persetujuan atas nama Keuangan.
+    assert scalar("SELECT count(*) FROM audit_events WHERE who = 'crm-kel7' AND what LIKE 'invoice.post%'") == 1
+    assert scalar("SELECT count(*) FROM audit_events WHERE who = 'fin-demo' AND what LIKE 'approval.approve%'") == 1
+
+    paths = [request["path"] for request in crm.requests]
+    assert f"/api/v1/external/approvals/{body['approval_id']}" in paths
+    callback = next(r for r in crm.requests if r["path"].startswith("/api/v1/external/approvals/"))
+    assert callback["body"]["status"] == "APPROVED"
+    assert callback["body"]["result"]["invoice_no"] == "INV-SO-APR-1"
+
+    # Setelah disetujui, kiriman ulang mendapat dokumen final.
+    replay = request_invoice()
+    assert replay.status_code == 201
+    assert replay.json()["invoice_no"] == "INV-SO-APR-1"
+
+    polled = client.get(f"/v1/approvals/{body['approval_id']}", headers=bearer("crm-kel7"))
+    assert polled.json()["status"] == "APPROVED"
+
+    twice = client.post(f"/v1/approvals/{body['approval_id']}/approve", headers=bearer("fin-demo"))
+    assert twice.status_code == 409
+    assert twice.json()["error"]["code"] == "APPROVAL_NOT_PENDING"
+
+
+def test_reject_records_reason_and_notifies_requester(crm) -> None:
+    approval_id = request_invoice().json()["approval_id"]
+
+    short = client.post(
+        f"/v1/approvals/{approval_id}/reject", json={"reason": "x"}, headers=bearer("fin-demo")
+    )
+    assert short.status_code == 400
+
+    rejected = client.post(
+        f"/v1/approvals/{approval_id}/reject",
+        json={"reason": "Harga tidak sesuai kontrak"},
+        headers=bearer("fin-demo"),
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "REJECTED"
+    assert scalar("SELECT count(*) FROM invoices") == 0
+
+    callback = crm.requests[-1]
+    assert callback["path"] == f"/api/v1/external/approvals/{approval_id}"
+    assert callback["body"]["status"] == "REJECTED"
+    assert callback["body"]["reason"] == "Harga tidak sesuai kontrak"
+
+    replay = request_invoice()
+    assert replay.status_code == 422
+    assert replay.json()["error"]["code"] == "APPROVAL_REJECTED"
+
+
+def test_conflicting_payload_and_scope(crm) -> None:
+    request_invoice()
+    changed = {**INVOICE, "term_days": 45}
+    conflict = request_invoice(changed)
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+    approval_id = scalar("SELECT id FROM approval_requests")
+    forbidden = client.post(f"/v1/approvals/{approval_id}/approve", headers=bearer("crm-kel7"))
+    assert forbidden.status_code == 403
+
+    missing = client.post("/v1/approvals/999/approve", headers=bearer("fin-demo"))
+    assert missing.status_code == 404
+
+
+def test_business_error_on_approve_keeps_request_pending(crm) -> None:
+    first = request_invoice(key="invoice:SO-APR-1:a").json()["approval_id"]
+    second = request_invoice(key="invoice:SO-APR-1:b").json()["approval_id"]
+    assert client.post(f"/v1/approvals/{first}/approve", headers=bearer("fin-demo")).status_code == 200
+
+    duplicate = client.post(f"/v1/approvals/{second}/approve", headers=bearer("fin-demo"))
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "INVOICE_EXISTS"
+    assert client.get(f"/v1/approvals/{second}", headers=bearer("fin-demo")).json()["status"] == "PENDING"
+
+
+def test_switch_off_posts_directly(monkeypatch) -> None:
+    monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "VENDOR_BILL")
+    direct = request_invoice()
+    assert direct.status_code == 201
+    assert scalar("SELECT count(*) FROM approval_requests") == 0
+
+
+def test_budget_reservation_is_gated(monkeypatch) -> None:
+    monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "BUDGET_RESERVATION")
+    response = client.post(
+        "/v1/budget-reservations",
+        json={
+            "manpower_request_id": "MR-APR-1",
+            "cost_center": "WH-01",
+            "period": "2026-11",
+            "headcount": 2,
+            "estimated_salary_minor": 1_000_000,
+        },
+        headers={**bearer("hrm-kel12"), "Idempotency-Key": "budget-reservation:MR-APR-1"},
+    )
+    assert response.status_code == 202, response.text
+    approval_id = response.json()["approval_id"]
+    assert scalar("SELECT count(*) FROM budget_reservations WHERE external_ref = 'MR-APR-1'") == 0
+
+    monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "1")
+    approved = client.post(f"/v1/approvals/{approval_id}/approve", headers=bearer("fin-demo"))
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["result"]["kind"] == "SALARY"
+    assert scalar("SELECT count(*) FROM budget_reservations WHERE external_ref = 'MR-APR-1'") == 1

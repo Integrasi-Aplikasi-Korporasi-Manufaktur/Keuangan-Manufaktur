@@ -1,4 +1,12 @@
-import type { Dashboard, IntegrationKind, IntegrationResponse, Problem } from "./types";
+import type {
+  Approval,
+  ApprovalList,
+  ApprovalStatus,
+  Dashboard,
+  IntegrationKind,
+  IntegrationResponse,
+  Problem,
+} from "./types";
 
 export class ProblemError extends Error {
   constructor(readonly problem: Problem) {
@@ -57,3 +65,27 @@ export async function fetchIntegration(
   await parseOrThrow(response);
   return (await response.json()) as IntegrationResponse;
 }
+
+async function send<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  await parseOrThrow(response);
+  return (await response.json()) as T;
+}
+
+export const fetchApprovals = (token: string, status?: ApprovalStatus) =>
+  send<ApprovalList>(token, `/v1/approvals${status ? `?status=${status}` : ""}`);
+
+export const approveRequest = (token: string, id: number) =>
+  send<Approval>(token, `/v1/approvals/${id}/approve`, { method: "POST" });
+
+export const rejectRequest = (token: string, id: number, reason: string) =>
+  send<Approval>(token, `/v1/approvals/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
+
+export const approvePayment = (token: string, paymentId: number) =>
+  send<Record<string, unknown>>(token, `/v1/payments/${paymentId}/approve`, {
+    method: "POST",
+    headers: { "Idempotency-Key": `payment-approve:${paymentId}` },
+  });

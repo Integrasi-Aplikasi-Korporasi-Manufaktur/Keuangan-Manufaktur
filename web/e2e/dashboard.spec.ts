@@ -125,19 +125,44 @@ const emptyDashboard = {
 
 const NAV = [
   "Ringkasan",
+  "Persetujuan",
   "Piutang",
-  "Utang",
-  "Pembayaran",
-  "Anggaran",
-  "Payroll",
-  "Jurnal",
-  "Audit log",
-  "Integrasi CRM",
-  "Integrasi HRM",
-  "Integrasi SCM",
+  "Utang & pembayaran",
+  "Anggaran & payroll",
+  "Jurnal & audit",
+  "Integrasi",
 ];
 
+const approval = {
+  approval_id: 7,
+  kind: "INVOICE",
+  kind_label: "Invoice penjualan",
+  target: "CRM",
+  status: "PENDING",
+  requester: "crm-kel7",
+  reference: "SO-1001",
+  amount_minor: 11_100_000,
+  currency: "IDR",
+  submitted_at: "2026-12-09T03:00:00+00:00",
+  decided_by: null,
+  decided_at: null,
+  reason: null,
+  result: null,
+  request: { sales_order_id: "SO-1001", customer_id: "CUST-01" },
+};
+
+async function mockApprovals(page: Page, items: unknown[] = []) {
+  await page.route(/\/v1\/approvals/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items, counts: { PENDING: items.length, APPROVED: 0, REJECTED: 0 } }),
+    }),
+  );
+}
+
 async function mockDashboard(page: Page, payload: unknown = dashboard) {
+  await mockApprovals(page);
   await page.route("**/v1/dashboard*", (route) =>
     route.fulfill({
       status: 200,
@@ -164,7 +189,7 @@ test("login, ringkasan, galat, dan logout", async ({ page }) => {
   await expect(page.getByText("Pendapatan", { exact: true })).toBeVisible();
   await expect(page.getByText("Total aset")).toBeVisible();
   await expect(page.getByText("Liabilitas + ekuitas")).toBeVisible();
-  await expect(page.locator(".summary-main .badge")).toContainText(/Neraca seimbang|Selisih Rp/);
+  await expect(page.locator(".badge.balance")).toContainText(/Neraca seimbang|Selisih Rp/);
   await expect(page).toHaveURL(/\/ringkasan$/);
 
   await page.getByRole("button", { name: "Keluar" }).click();
@@ -198,13 +223,14 @@ test("kondisi kosong menampilkan pesan per halaman", async ({ page }) => {
   await login(page);
 
   await go(page, "Piutang");
-  await expect(page.getByText("Belum ada piutang. Coba periode atau tanggal lain.")).toBeVisible();
+  await expect(page.getByText(/Belum ada piutang per tanggal ini/)).toBeVisible();
 
-  await go(page, "Utang");
-  await expect(page.getByText("Belum ada utang vendor.")).toBeVisible();
-
-  await go(page, "Pembayaran");
+  await go(page, "Utang & pembayaran");
+  await expect(page.getByText(/Belum ada utang vendor/)).toBeVisible();
   await expect(page.getByText("Tidak ada pembayaran menunggu persetujuan.")).toBeVisible();
+
+  await go(page, "Ringkasan");
+  await expect(page.getByText(/Tidak ada yang perlu ditindaklanjuti/)).toBeVisible();
 });
 
 test("token tidak valid kembali ke login dengan request_id", async ({ page }) => {
@@ -230,7 +256,7 @@ test("secret salah menampilkan kode dan request_id", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Masuk" })).toBeVisible();
 });
 
-test("foto login dan band dikirim sebagai WebP", async ({ page }) => {
+test("foto login dikirim sebagai WebP dan dashboard tanpa band foto", async ({ page }) => {
   await page.goto("/");
   const parts = page.locator(".login-visual img");
   await expect(parts).toBeVisible();
@@ -242,31 +268,27 @@ test("foto login dan band dikirim sebagai WebP", async ({ page }) => {
 
   await mockDashboard(page);
   await login(page);
-  const band = page.locator(".band-photo");
-  const bandSrc = await band.getAttribute("src");
-  expect(bandSrc).toMatch(/\.webp$/);
-  const bandResponse = await page.request.get(new URL(bandSrc!, page.url()).href);
-  expect(bandResponse.headers()["content-type"]).toContain("image/webp");
-  expect(await band.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator(".band-photo")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Ringkasan" })).toBeVisible();
 });
 
 test("jurnal dan audit merender data API", async ({ page }) => {
   await mockDashboard(page);
   await login(page);
 
-  await go(page, "Jurnal");
+  await go(page, "Jurnal & audit");
   await expect(page.getByRole("heading", { level: 2, name: "Jurnal" })).toBeVisible();
   await expect(page.getByText("1 entri")).toBeVisible();
-  for (const name of ["Periode", "Tanggal", "Memo", "Baris"]) {
+  for (const name of ["Tanggal", "Keterangan", "Akun", "Debit", "Kredit"]) {
     await expect(page.getByRole("columnheader", { name })).toBeVisible();
   }
   await expect(page.getByText("2026-11-05")).toBeVisible();
-  await expect(page.locator(".acct").filter({ hasText: "Piutang" })).toBeVisible();
-  await expect(page.getByText("D 1.500.000")).toBeVisible();
-  await expect(page.getByText("Pendapatan", { exact: true })).toBeVisible();
-  await expect(page.getByText("K 1.500.000")).toBeVisible();
+  const debit = page.getByRole("row").filter({ hasText: "Piutang" });
+  await expect(debit.getByRole("cell", { name: "1.500.000" })).toBeVisible();
+  const credit = page.getByRole("row").filter({ has: page.locator(".acct.credit", { hasText: "Pendapatan" }) });
+  await expect(credit.getByRole("cell", { name: "1.500.000" })).toBeVisible();
 
-  await go(page, "Audit log");
+  await page.getByRole("link", { name: /^Audit log/ }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Audit log" })).toBeVisible();
   await expect(page.getByText("1 peristiwa")).toBeVisible();
   for (const name of ["Aktor", "Aksi", "Request ID"]) {
@@ -288,7 +310,8 @@ test("tabel 20 baris dan pager next/prev", async ({ page }) => {
     })),
   });
   await login(page);
-  await go(page, "Audit log");
+  await go(page, "Jurnal & audit");
+  await page.getByRole("link", { name: /^Audit log/ }).click();
 
   await expect(page.getByText("Menampilkan 1–20 dari 25")).toBeVisible();
   await expect(page.getByText("event-1", { exact: true })).toBeVisible();
@@ -307,27 +330,25 @@ test("piutang, utang, pembayaran, anggaran, dan payroll merender data API", asyn
   await login(page);
 
   await go(page, "Piutang");
-  await expect(page.getByRole("heading", { level: 2, name: "Piutang" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Piutang per pelanggan" })).toBeVisible();
   await expect(page.getByText("CUST-001")).toBeVisible();
   await expect(page.getByText("1.500.000").first()).toBeVisible();
 
-  await go(page, "Utang");
-  await expect(page.getByRole("heading", { level: 2, name: "Utang vendor" })).toBeVisible();
+  await go(page, "Utang & pembayaran");
+  await expect(page.getByRole("heading", { level: 2, name: "Tagihan vendor" })).toBeVisible();
   await expect(page.getByText("INV-SUP-001")).toBeVisible();
   await expect(page.getByText("PO-001")).toBeVisible();
-
-  await go(page, "Pembayaran");
-  await expect(page.getByRole("heading", { level: 2, name: "Pembayaran menunggu" })).toBeVisible();
+  await expect(page.getByText("Cocok 3 arah")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Pembayaran menunggu persetujuan" })).toBeVisible();
   await expect(page.getByText("#1")).toBeVisible();
-  await expect(page.getByText("500.000").first()).toBeVisible();
+  await expect(page.getByText("Penerimaan invoice")).toBeVisible();
 
-  await go(page, "Anggaran");
-  await expect(page.getByRole("heading", { level: 2, name: "Anggaran" })).toBeVisible();
+  await go(page, "Anggaran & payroll");
+  await expect(page.getByRole("heading", { level: 2, name: "Anggaran per cost center" })).toBeVisible();
   await expect(page.getByText("WH-01")).toBeVisible();
-
-  await go(page, "Payroll");
   await expect(page.getByRole("heading", { level: 2, name: "Payroll" })).toBeVisible();
   await expect(page.getByText("PAY-2026-11")).toBeVisible();
+  await expect(page.getByText("Belum dibayar").first()).toBeVisible();
 });
 
 test("neraca tidak seimbang menampilkan selisih", async ({ page }) => {
@@ -340,7 +361,8 @@ test("neraca tidak seimbang menampilkan selisih", async ({ page }) => {
     },
   });
   await login(page);
-  await expect(page.locator(".summary-main .badge")).toContainText("Selisih Rp 100.000");
+  await expect(page.locator(".badge.balance")).toContainText("Selisih Rp 100.000");
+  await expect(page.getByText("Neraca tidak seimbang, periksa jurnal")).toBeVisible();
 });
 
 test("state memuat tampil saat data lambat", async ({ page }) => {
@@ -365,7 +387,7 @@ test("filter per halaman mengirim period dan as_of", async ({ page }) => {
   await mockDashboard(page);
   await login(page);
 
-  await go(page, "Jurnal");
+  await go(page, "Jurnal & audit");
   const periodRequest = page.waitForRequest(
     (request) =>
       request.url().includes("/v1/dashboard?") && request.url().includes("period=2026-10"),
@@ -385,7 +407,8 @@ test("filter per halaman mengirim period dan as_of", async ({ page }) => {
   await dateRequest;
 });
 
-test("halaman integrasi menampilkan data live dan error per section", async ({ page }) => {
+test("integrasi: satu halaman, status tiap mitra, dan error per section", async ({ page }) => {
+  const offline = { ok: false, error: { code: "PARTNER_UNREACHABLE", message: "tidak dapat dijangkau" } };
   await page.route("**/v1/integration/crm", (route) =>
     route.fulfill({
       status: 200,
@@ -408,14 +431,93 @@ test("halaman integrasi menampilkan data live dan error per section", async ({ p
       }),
     }),
   );
+  await page.route("**/v1/integration/hrm", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: "HRM",
+        fetched_at: "2026-12-09T03:00:00+00:00",
+        sections: { employees: offline, manpower: offline },
+      }),
+    }),
+  );
+  await page.route("**/v1/integration/scm", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: "SCM",
+        fetched_at: "2026-12-09T03:00:00+00:00",
+        sections: {
+          products: offline,
+          purchase_orders: { ok: true, count: 0, items: [] },
+          goods_receipts: { ok: true, count: 0, items: [] },
+          vendor_bills: { ok: true, count: 0, items: [] },
+        },
+      }),
+    }),
+  );
   await mockDashboard(page);
   await login(page);
-  await go(page, "Integrasi CRM");
+  await go(page, "Integrasi");
 
-  await expect(page.getByRole("heading", { level: 2, name: "Pelanggan CRM" })).toBeVisible();
+  const cards = page.locator(".partner-card");
+  await expect(cards.filter({ hasText: "CRM" })).toContainText("Terhubung");
+  await expect(cards.filter({ hasText: "HRM" })).toContainText("Tidak terhubung");
+  await expect(page.getByRole("heading", { level: 2, name: "Pelanggan" })).toBeVisible();
   await expect(page.getByText("PT Uji")).toBeVisible();
   await expect(page.getByText("CRM tidak dapat dijangkau")).toBeVisible();
   await expect(page.getByText("Tidak ada data.")).toBeVisible();
+
+  await cards.filter({ hasText: "SCM" }).click();
+  await expect(page).toHaveURL(/\/integrasi\/scm$/);
+  await expect(page.getByRole("heading", { level: 2, name: "SCM belum terhubung" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Tagihan vendor" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Produk" })).toHaveCount(0);
+});
+
+test("persetujuan: setujui permintaan mitra dan tolak dengan alasan", async ({ page }) => {
+  await mockDashboard(page);
+  let items: unknown[] = [approval, { ...approval, approval_id: 8, reference: "SO-1002" }];
+  await page.unroute(/\/v1\/approvals/);
+  await page.route(/\/v1\/approvals/, async (route) => {
+    const url = route.request().url();
+    if (url.endsWith("/approve")) {
+      items = items.filter((item) => (item as { approval_id: number }).approval_id !== 7);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...approval, status: "APPROVED" }) });
+    }
+    if (url.endsWith("/reject")) {
+      expect(route.request().postDataJSON()).toEqual({ reason: "Harga tidak sesuai" });
+      items = [];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...approval, status: "REJECTED" }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items, counts: { PENDING: items.length, APPROVED: 0, REJECTED: 0 } }),
+    });
+  });
+  await login(page);
+  await expect(page.locator(".nav-badge")).toHaveText("2");
+  await page.getByRole("link", { name: /^Persetujuan/ }).click();
+
+  const first = page.locator("li.request", { hasText: "SO-1001" });
+  await expect(first).toContainText("Invoice penjualan");
+  await expect(first).toContainText("Rp 11.100.000");
+  await first.getByRole("button", { name: "Setujui" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "disetujui dan diposting" })).toBeVisible();
+  await expect(page.locator(".nav-badge")).toHaveText("1");
+
+  const second = page.locator("li.request", { hasText: "SO-1002" });
+  await second.getByRole("button", { name: "Tolak" }).click();
+  await second.getByLabel("Alasan penolakan").fill("Harga tidak sesuai");
+  await second.getByRole("button", { name: "Kirim penolakan" }).click();
+  await expect(page.getByText(/Tidak ada permintaan yang menunggu/)).toBeVisible();
+  await expect(page.locator(".nav-badge")).toHaveCount(0);
+
+  // Pembayaran buatan akun yang sedang masuk tidak bisa disetujui sendiri.
+  await expect(page.getByText("Dibuat akun ini, tidak bisa disetujui sendiri")).toBeVisible();
 });
 
 test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page }) => {
@@ -437,11 +539,11 @@ test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page 
   }
   await expect(page.getByRole("button", { name: "Keluar" })).toBeVisible();
 
-  await go(page, "Jurnal");
-  await expect(page.getByRole("columnheader", { name: "Periode" })).toBeHidden();
-  await expect(page.getByText("D 1.500.000")).toBeVisible();
+  await go(page, "Jurnal & audit");
+  await expect(page.getByRole("columnheader", { name: "Tanggal" })).toBeVisible();
+  await expect(page.getByText("Invoice penjualan INV-001")).toBeVisible();
 
-  for (const name of ["Ringkasan", "Piutang", "Jurnal"]) {
+  for (const name of ["Ringkasan", "Piutang", "Jurnal & audit"]) {
     const box = await page.getByRole("link", { name, exact: true }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }

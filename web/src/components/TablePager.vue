@@ -11,7 +11,8 @@ const to = computed(() => Math.min(props.page * PAGE_SIZE, props.total));
 </script>
 
 <template>
-  <div v-if="total > 0" class="pager">
+  <!-- Pager hanya muncul bila data lebih dari satu halaman. -->
+  <div v-if="pages > 1" class="pager">
     <span class="pager-info">Menampilkan {{ from }}–{{ to }} dari {{ total }}</span>
     <div class="pager-actions">
       <button

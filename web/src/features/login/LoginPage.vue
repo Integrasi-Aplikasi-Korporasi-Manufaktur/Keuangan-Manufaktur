@@ -88,10 +88,16 @@ async function login() {
       </div>
     </div>
 
-    <footer class="credits login-credits">
+    <footer class="login-credits">
       <p>
-        Foto lini perakitan oleh Marek Ślusarczyk, CC BY 3.0; foto suku cadang oleh Shixart1985,
-        CC BY 2.0, Wikimedia Commons. Ikon gear digambar untuk proyek ini.
+        Foto suku cadang oleh
+        <a
+          href="https://commons.wikimedia.org/wiki/File:Car_engine_part_shows_details_of_throttle_body_and_surrounding_components_during_a_repair_in_a_garage.jpg"
+          target="_blank"
+          rel="noreferrer"
+          >Shixart1985</a
+        >, CC BY 2.0, Wikimedia Commons. Ilustrasi, bukan aset PT Panata Jaya Mandiri. Ikon gear digambar
+        untuk proyek ini.
       </p>
     </footer>
   </main>

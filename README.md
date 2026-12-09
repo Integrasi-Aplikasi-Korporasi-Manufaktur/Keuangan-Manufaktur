@@ -359,6 +359,34 @@ Tabel indeks berikut adalah satu-satunya daftar endpoint. Contoh request dan res
 | GET | `/v1/reports/balance-sheet?as_of=YYYY-MM-DD` | Keuangan | `internal:write` | — | Neraca |
 | GET | `/v1/journal-entries?period=&account=&limit=&offset=` | Keuangan | `internal:write` | — | Daftar jurnal |
 | GET | `/v1/journal-entries/{entry_id}` | Keuangan | `internal:write` | — | Detail jurnal |
+| GET | `/v1/approvals?status=&limit=` | Keuangan | `dashboard:read` | — | Antrean persetujuan manual |
+| GET | `/v1/approvals/{approval_id}` | CRM, HRM, SCM, Keuangan | `dashboard:read` | — | Status satu permintaan yang dijawab `202` |
+| POST | `/v1/approvals/{approval_id}/approve` | Keuangan | `internal:write` | — | Setujui: dokumen diposting, callback ke pemohon |
+| POST | `/v1/approvals/{approval_id}/reject` | Keuangan | `internal:write` | — | Tolak dengan `reason`, callback ke pemohon |
+
+##### Persetujuan manual
+
+Jenis permintaan di `MANUAL_APPROVAL_KINDS` (`.env`; `ALL` atau daftar dipisah koma) tidak langsung diposting. Endpoint asalnya menjawab `202` dengan antrean, lalu staf Keuangan memutuskan di menu **Persetujuan**. Kosongkan variabel itu untuk kembali ke posting langsung.
+
+| Jenis | Endpoint asal | Pemohon |
+|---|---|---|
+| `INVOICE` | `POST /v1/invoices` | CRM |
+| `CREDIT_NOTE` | `POST /v1/credit-notes` | CRM |
+| `CUSTOMER_ADVANCE_REFUND` | `POST /v1/customer-advance-refunds` | CRM |
+| `VENDOR_BILL` | `POST /v1/vendor-bills` | SCM |
+| `VENDOR_DEBIT_NOTE` | `POST /v1/vendor-debit-notes` | SCM |
+| `PAYROLL_ACCRUAL` | `POST /v1/payroll-accruals` | HRM |
+| `BUDGET_RESERVATION` | `POST /v1/budget-reservations` | HRM |
+
+Jawaban `202`:
+
+```json
+{"approval_id":1,"kind":"INVOICE","kind_label":"Invoice penjualan","target":"CRM","status":"PENDING","requester":"crm-kel7","reference":"SO-1001","amount_minor":11100000,"currency":"IDR","submitted_at":"…","decided_by":null,"decided_at":null,"reason":null,"result":null,"status_url":"/v1/approvals/1"}
+```
+
+Kirim ulang dengan `Idempotency-Key` yang sama: selama `PENDING` jawabannya `202` yang sama; setelah `APPROVED` jawabannya dokumen final (`201`, sama dengan posting langsung); setelah `REJECTED` jawabannya `422 APPROVAL_REJECTED` berisi alasan. Payload berbeda dengan key sama tetap `409 IDEMPOTENCY_CONFLICT`. Bila posting gagal aturan bisnis saat disetujui (mis. `409 INVOICE_EXISTS`), galat itu dikembalikan ke penyetuju dan permintaan tetap `PENDING` sampai ditolak.
+
+Keputusan dikirim ke mitra pemohon lewat antrean callback yang sama dengan callback lain: `POST {CRM|HRM|SCM}_BASE_URL/api/v1/external/approvals/{approval_id}`, `Idempotency-Key: approval:{approval_id}:{APPROVED|REJECTED}`, body `approval_id`, `kind`, `reference`, `status`, `reason`, `decided_by`, `decided_at`, `result`. Endpoint ini perlu dibuat di aplikasi CRM, HRM, dan SCM; sampai itu ada, mitra membaca status lewat `GET /v1/approvals/{approval_id}`.
 
 ##### Dipanggil CRM
 
@@ -711,6 +739,7 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 | HRM | POST `/api/v1/external/payroll/{run_id}/payment-callback` | Bearer OAuth client `kel2_keuangan` | `payroll-payment:{payment_id}` | `payment_status` (`UNPAID`/`PAID`), `finance_ref`, `amount_minor`, `currency`, `note` |
 | SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer $SCM_API_KEY` | `vendor-bill:{bill_no}:created` saat bill dibuat, `vendor-bill:{bill_no}:payment:{payment_id}` saat pelunasan | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
 | SCM | POST `/api/v1/external/vendor-debit-notes/{debit_note_no}` | `Authorization: Bearer $SCM_API_KEY` | `vendor-debit-note:{complaint_id}` | `lot_no`, `supplier_code`, `amount_minor`, `currency` |
+| CRM, HRM, SCM | POST `/api/v1/external/approvals/{approval_id}` | sama dengan baris mitra di atas | `approval:{approval_id}:{status}` | `approval_id`, `kind`, `reference`, `status` (`APPROVED`/`REJECTED`), `reason`, `decided_by`, `decided_at`, `result` |
 
 `{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. PATCH `COMPLETED` diantrekan setiap invoice mencapai `PAID` (approval pembayaran atau DP yang menutup seluruh tagihan), setelah payment-callback. CRM hanya menerima `SHIPPED → COMPLETED` dan menolak `409` bila invoice belum tercatat di CRM; antrean me-retry sampai berhasil. `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM supaya PATCH dikenali sebagai modul `FINANCE`. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa kredensial tidak dikirim dan tetap `PENDING` dengan `last_error`.
 
