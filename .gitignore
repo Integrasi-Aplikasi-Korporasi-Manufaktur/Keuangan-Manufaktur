@@ -20,3 +20,6 @@ web/playwright-report/
 
 # Local env (berisi konfigurasi mesin, jangan di-commit)
 .env
+
+# Backup skrip reset demo
+backups/

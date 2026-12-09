@@ -8,6 +8,28 @@ Prinsip: script hanya butuh alamat HTTP dan kunci dari env. Yang berubah antar
 mode hanya SYS_URL dan env server. Kunci demo di bawah adalah nilai yang dipakai
 saat runbook ini diverifikasi; ganti dengan nilai .env masing-masing device.
 
+## Urutan sebelum demo
+
+Jalankan dari repo Keuangan, sebelum E2E atau demo, untuk membuang batch E2E lama
+yang memakai nomor sales order bulan sebelumnya:
+
+```bash
+# 1. Lihat order dan jumlah baris yang akan dihapus (tidak menulis apa pun)
+uv run python scripts/reset_demo_data.py --so-prefix SO-202612-0 --dry-run
+
+# 2. Hapus; backup otomatis ke backups/reset-YYYYmmdd-HHMMSS.sql (atau .json)
+uv run python scripts/reset_demo_data.py --so-prefix SO-202612-0 --confirm-db keuangan --yes
+```
+
+- `--so-prefix` boleh diulang untuk beberapa bulan: `--so-prefix SO-202611 --so-prefix SO-202612`.
+- Prefix `SO-202612-0` hanya mengenai nomor lama berformat `SO-202612-0001`; order baru
+  pasca-perbaikan memakai token instance (`SO-202612-ABCDEF-0001`) sehingga tidak ikut terhapus
+  kecuali prefix diperlebar menjadi `SO-202612`.
+- Eksekusi wajib `--confirm-db <nama database>`; tanpa itu skrip berhenti.
+- Skrip menghapus satu batch lengkap: advance, invoice+item, payment+callback, credit note,
+  vendor debit note, production cost, jurnal, idempotency key, dan audit terkait.
+- Backup default ada di `backups/` (gitignored). Simpan sampai demo selesai.
+
 ## Peta kunci (harus sama berpasangan)
 
 | Pasangan | Nilai demo |
