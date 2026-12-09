@@ -25,11 +25,16 @@ def _common(args: dict) -> dict:
 EXECUTORS: dict[str, Executor] = {
     "INVOICE": lambda a: order_to_cash.post_invoice(**_common(a), client_id=a["actor"]),
     "CREDIT_NOTE": lambda a: order_to_cash.post_credit_note(**_common(a), client_id=a["actor"]),
+    "CUSTOMER_ADVANCE": lambda a: order_to_cash.post_customer_advance(**_common(a), client_id=a["actor"]),
     "CUSTOMER_ADVANCE_REFUND": lambda a: order_to_cash.post_customer_advance_refund(
         **_common(a), client_id=a["actor"]
     ),
     "VENDOR_BILL": lambda a: vendor_payroll.post_vendor_bill(**_common(a), actor=a["actor"]),
     "VENDOR_DEBIT_NOTE": lambda a: vendor_payroll.post_vendor_debit_note(**_common(a), actor=a["actor"]),
+    "PURCHASE_ORDER": lambda a: vendor_payroll.post_purchase_order(**_common(a), actor=a["actor"]),
     "PAYROLL_ACCRUAL": lambda a: vendor_payroll.post_payroll_accrual(**_common(a), actor=a["actor"]),
     "BUDGET_RESERVATION": lambda a: budget.post_reservation(**_common(a), actor=a["actor"]),
+    "MATERIAL_BUDGET_RESERVATION": lambda a: budget.post_reservation(**_common(a), actor=a["actor"], reuse=True),
+    "MATERIAL_CONSUMPTION": lambda a: vendor_payroll.post_material_consumption(**_common(a), actor=a["actor"]),
+    "PRODUCTION_COST": lambda a: vendor_payroll.post_production_cost(**_common(a), actor=a["actor"]),
 }

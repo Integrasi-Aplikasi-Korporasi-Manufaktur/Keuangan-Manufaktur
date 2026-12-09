@@ -65,7 +65,7 @@ def _enqueue_sales_order_completion(
         url=f"{callbacks.crm_base_url()}/sales-orders/{sales_order_id}/status",
         method="PATCH",
         payload={"status": "COMPLETED"},
-        key=f"sales-order-status:{sales_order_id}",
+        key=f"sales-order-status:{sales_order_id}:COMPLETED",
         request_id=request_id,
         payment_id=payment_id,
     )

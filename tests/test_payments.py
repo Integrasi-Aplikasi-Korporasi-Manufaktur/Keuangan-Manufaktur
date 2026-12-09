@@ -144,7 +144,7 @@ def test_full_payment_approval_posts_journal_and_callback(crm) -> None:
     completion = crm.requests[1]
     assert completion["method"] == "PATCH"
     assert completion["path"] == "/sales-orders/SO-PAY-1/status"
-    assert completion["headers"]["Idempotency-Key"] == "sales-order-status:SO-PAY-1"
+    assert completion["headers"]["Idempotency-Key"] == "sales-order-status:SO-PAY-1:COMPLETED"
     assert completion["body"] == {"status": "COMPLETED"}
     with engine.connect() as connection:
         rows = connection.execute(
@@ -237,7 +237,7 @@ def test_failed_callback_is_retried_with_same_key(crm) -> None:
     assert len(crm.requests) == 4
     assert {request["headers"]["Idempotency-Key"] for request in crm.requests} == {
         f"invoice:SO-PAY-1:payment:{payment['payment_id']}",
-        "sales-order-status:SO-PAY-1",
+        "sales-order-status:SO-PAY-1:COMPLETED",
     }
     assert crm.requests[0]["body"] == crm.requests[2]["body"]
     assert crm.requests[1]["body"] == crm.requests[3]["body"]

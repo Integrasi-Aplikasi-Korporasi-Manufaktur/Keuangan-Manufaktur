@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from features.approval import service as approval
 from features.vendor_payroll import repository
+from features.vendor_payroll.service import ppn_minor
 from shared import idempotency
 from shared.auth import Client, require_scope
 from shared.errors import ApiError
@@ -133,7 +134,7 @@ def _gated(kind: str, post, *, payload: dict, key: str, payload_hash: str, actor
 PENDING_APPROVAL = {202: {"description": "Masuk antrean persetujuan manual Keuangan"}}
 
 
-@router.post("/v1/purchase-orders", status_code=201, responses=LINKED_ERRORS)
+@router.post("/v1/purchase-orders", status_code=201, responses={**PENDING_APPROVAL, **LINKED_ERRORS})
 def create_purchase_order(
     body: PurchaseOrderRequest,
     request: Request,
@@ -142,14 +143,16 @@ def create_purchase_order(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payload(body)
-    return _respond(
-        repository.post_purchase_order(
-            payload=payload,
-            key=key,
-            payload_hash=payload_hash,
-            actor=client.client_id,
-            request_id=request.state.request_id,
-        )
+    return _gated(
+        "PURCHASE_ORDER",
+        repository.post_purchase_order,
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        actor=client.client_id,
+        request_id=request.state.request_id,
+        reference=payload["po_code"],
+        amount_minor=sum(item["qty"] * item["unit_price_minor"] for item in payload["items"]),
     )
 
 
@@ -195,7 +198,7 @@ def create_vendor_bill(
     )
 
 
-@router.post("/v1/material-consumptions", status_code=201, responses=LINKED_ERRORS)
+@router.post("/v1/material-consumptions", status_code=201, responses={**PENDING_APPROVAL, **LINKED_ERRORS})
 def create_material_consumption(
     body: MaterialConsumptionRequest,
     request: Request,
@@ -204,18 +207,21 @@ def create_material_consumption(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payload(body)
-    return _respond(
-        repository.post_material_consumption(
-            payload=payload,
-            key=key,
-            payload_hash=payload_hash,
-            actor=client.client_id,
-            request_id=request.state.request_id,
-        )
+    amount = payload["qty"] * payload["unit_price_minor"]
+    return _gated(
+        "MATERIAL_CONSUMPTION",
+        repository.post_material_consumption,
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        actor=client.client_id,
+        request_id=request.state.request_id,
+        reference=payload["consumption_id"],
+        amount_minor=amount + ppn_minor(amount),
     )
 
 
-@router.post("/v1/production-costs", status_code=201, responses=WRITE_ERRORS)
+@router.post("/v1/production-costs", status_code=201, responses={**PENDING_APPROVAL, **WRITE_ERRORS})
 def create_production_cost(
     body: ProductionCostRequest,
     request: Request,
@@ -224,14 +230,16 @@ def create_production_cost(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payload(body)
-    return _respond(
-        repository.post_production_cost(
-            payload=payload,
-            key=key,
-            payload_hash=payload_hash,
-            actor=client.client_id,
-            request_id=request.state.request_id,
-        )
+    return _gated(
+        "PRODUCTION_COST",
+        repository.post_production_cost,
+        payload=payload,
+        key=key,
+        payload_hash=payload_hash,
+        actor=client.client_id,
+        request_id=request.state.request_id,
+        reference=payload["order_code"],
+        amount_minor=payload["amount_minor"],
     )
 
 

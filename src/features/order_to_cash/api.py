@@ -185,7 +185,7 @@ def create_credit_check(
     }
 
 
-@router.post("/v1/customer-advances", status_code=201, responses=IDEMPOTENT_ERRORS)
+@router.post("/v1/customer-advances", status_code=201, responses={**PENDING_APPROVAL, **IDEMPOTENT_ERRORS})
 def create_customer_advance(
     body: CustomerAdvanceRequest,
     request: Request,
@@ -195,12 +195,24 @@ def create_customer_advance(
     key = idempotency.require_key(idempotency_key)
     payload = body.model_dump(mode="json")
     payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    status, response = post_customer_advance(
-        payload=payload,
-        key=key,
-        payload_hash=payload_hash,
-        client_id=client.client_id,
-        request_id=request.state.request_id,
+    status, response = approval.gate(
+        "CUSTOMER_ADVANCE",
+        args={
+            "payload": payload,
+            "key": key,
+            "payload_hash": payload_hash,
+            "actor": client.client_id,
+            "request_id": request.state.request_id,
+        },
+        reference=body.sales_order_id,
+        amount_minor=body.amount_minor,
+        execute=lambda a: post_customer_advance(
+            payload=a["payload"],
+            key=a["key"],
+            payload_hash=a["payload_hash"],
+            client_id=a["actor"],
+            request_id=a["request_id"],
+        ),
     )
     return JSONResponse(status_code=status, content=response)
 
