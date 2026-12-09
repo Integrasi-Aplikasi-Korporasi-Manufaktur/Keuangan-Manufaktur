@@ -8,8 +8,8 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
 
+from features.approval import service as approval
 from features.budget import repository
 from shared import idempotency
 from shared.auth import Client, require_any_scope, require_scope
@@ -23,6 +23,11 @@ RESERVATION_ERRORS = {
     404: {"description": "Cost center tidak ada"},
     409: {"description": "Konflik idempotensi atau reservasi sudah ada"},
     422: {"description": "Anggaran tidak mencukupi"},
+}
+
+GATED_RESERVATION_ERRORS = {
+    202: {"description": "Masuk antrean persetujuan manual Keuangan"},
+    **RESERVATION_ERRORS,
 }
 
 
@@ -78,47 +83,29 @@ def _post(
     actor: str,
     *,
     reuse: bool = False,
+    gated: bool = False,
 ):
-    key = idempotency.require_key(key)
-    payload_hash = json.dumps(hash_payload, sort_keys=True, separators=(",", ":"))
-    with engine.begin() as connection:
-        stored = idempotency.read(connection, key, payload_hash)
-        if stored is not None:
-            return JSONResponse(status_code=stored[0], content=stored[1])
-        result = repository.reserve(
-            connection,
-            kind=payload["kind"],
-            external_ref=payload["external_ref"],
-            cost_center=payload["cost_center"],
-            period=payload["period"],
+    args = {
+        "payload": payload,
+        "key": idempotency.require_key(key),
+        "payload_hash": json.dumps(hash_payload, sort_keys=True, separators=(",", ":")),
+        "actor": actor,
+        "request_id": request.state.request_id,
+    }
+    if gated:
+        status, response = approval.gate(
+            "BUDGET_RESERVATION",
+            args=args,
+            reference=payload["external_ref"],
             amount_minor=payload["amount_minor"],
-            auto_approval_minor=payload["auto_approval_minor"],
-            reuse=reuse,
+            execute=lambda a: repository.post_reservation(**a),
         )
-        response = {
-            "reservation_id": result["reservation_id"],
-            "kind": payload["kind"],
-            "status": result["status"],
-            "amount_minor": result["amount_minor"],
-            "remaining_minor": result["remaining_minor"],
-        }
-        connection.execute(
-            text(
-                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
-                " VALUES (:who, :what, '{}', :after_json, :request_id)"
-            ),
-            {
-                "who": actor,
-                "what": f"budget-reservation.post {payload['external_ref']}",
-                "after_json": json.dumps(response, sort_keys=True),
-                "request_id": request.state.request_id,
-            },
-        )
-        idempotency.write(connection, key, payload_hash, 201, response)
-    return JSONResponse(status_code=201, content=response)
+    else:
+        status, response = repository.post_reservation(**args, reuse=reuse)
+    return JSONResponse(status_code=status, content=response)
 
 
-@router.post("/v1/budget-reservations", status_code=201, responses=RESERVATION_ERRORS)
+@router.post("/v1/budget-reservations", status_code=201, responses=GATED_RESERVATION_ERRORS)
 def create_budget_reservation(
     body: BudgetReservationRequest,
     request: Request,
@@ -144,6 +131,7 @@ def create_budget_reservation(
         },
         body.model_dump(mode="json"),
         client.client_id,
+        gated=True,
     )
 
 

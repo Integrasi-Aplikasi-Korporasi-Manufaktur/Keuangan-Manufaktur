@@ -28,6 +28,7 @@ services:
       CRM_API_KEY: ${CRM_API_KEY:-finance-dev-key}
       SCM_API_KEY: ${SCM_API_KEY:-secret-scm-demo}
       CALLBACK_ALLOW_UNAUTHENTICATED: ${CALLBACK_ALLOW_UNAUTHENTICATED:-1}
+      MANUAL_APPROVAL_KINDS: ${MANUAL_APPROVAL_KINDS:-ALL}
     depends_on:
       db:
         condition: service_healthy
@@ -54,6 +55,7 @@ services:
       CRM_API_KEY: ${CRM_API_KEY:-finance-dev-key}
       SCM_API_KEY: ${SCM_API_KEY:-secret-scm-demo}
       CALLBACK_ALLOW_UNAUTHENTICATED: ${CALLBACK_ALLOW_UNAUTHENTICATED:-1}
+      MANUAL_APPROVAL_KINDS: ${MANUAL_APPROVAL_KINDS:-ALL}
     depends_on:
       db:
         condition: service_healthy

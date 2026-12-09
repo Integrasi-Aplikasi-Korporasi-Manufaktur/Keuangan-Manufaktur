@@ -10,12 +10,12 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("GET", "/v1/integration/crm"): ("200", {"200"}),
     ("GET", "/v1/integration/hrm"): ("200", {"200"}),
     ("GET", "/v1/integration/scm"): ("200", {"200"}),
-    ("POST", "/v1/invoices"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/invoices"): ("201", {"201", "202", "400", "409", "422"}),
     ("POST", "/v1/credit-checks"): ("200", {"200", "400"}),
     ("POST", "/v1/discounts/calculate"): ("200", {"200", "400"}),
     ("POST", "/v1/customer-advances"): ("201", {"201", "400", "409", "422"}),
-    ("POST", "/v1/customer-advance-refunds"): ("201", {"201", "400", "404", "409", "422"}),
-    ("POST", "/v1/credit-notes"): ("201", {"201", "400", "404", "409", "422"}),
+    ("POST", "/v1/customer-advance-refunds"): ("201", {"201", "202", "400", "404", "409", "422"}),
+    ("POST", "/v1/credit-notes"): ("201", {"201", "202", "400", "404", "409", "422"}),
     ("GET", "/v1/reports/aging"): ("200", {"200", "400"}),
     ("POST", "/v1/payments"): ("201", {"201", "400", "404", "409", "422"}),
     ("POST", "/v1/payments/{payment_id}/approve"): (
@@ -30,7 +30,7 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("GET", "/v1/journal-entries/{entry_id}"): ("200", {"200", "400", "404"}),
     ("POST", "/v1/budget-reservations"): (
         "201",
-        {"201", "400", "404", "409", "422"},
+        {"201", "202", "400", "404", "409", "422"},
     ),
     ("POST", "/v1/material-budget-reservations"): (
         "201",
@@ -40,12 +40,16 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("GET", "/v1/reports/budget"): ("200", {"200", "400"}),
     ("POST", "/v1/purchase-orders"): ("201", {"201", "400", "404", "409", "422"}),
     ("POST", "/v1/goods-receipts"): ("201", {"201", "400", "404", "409", "422"}),
-    ("POST", "/v1/vendor-bills"): ("201", {"201", "400", "404", "409", "422"}),
+    ("POST", "/v1/vendor-bills"): ("201", {"201", "202", "400", "404", "409", "422"}),
     ("POST", "/v1/material-consumptions"): ("201", {"201", "400", "404", "409", "422"}),
     ("POST", "/v1/production-costs"): ("201", {"201", "400", "409", "422"}),
-    ("POST", "/v1/vendor-debit-notes"): ("201", {"201", "400", "409", "422"}),
-    ("POST", "/v1/payroll-accruals"): ("201", {"201", "400", "409", "422"}),
+    ("POST", "/v1/vendor-debit-notes"): ("201", {"201", "202", "400", "409", "422"}),
+    ("POST", "/v1/payroll-accruals"): ("201", {"201", "202", "400", "409", "422"}),
     ("GET", "/v1/payroll-accruals/{run_id}"): ("200", {"200", "400", "404"}),
+    ("GET", "/v1/approvals"): ("200", {"200", "400"}),
+    ("GET", "/v1/approvals/{approval_id}"): ("200", {"200", "400", "404"}),
+    ("POST", "/v1/approvals/{approval_id}/approve"): ("200", {"200", "400", "404", "409", "422"}),
+    ("POST", "/v1/approvals/{approval_id}/reject"): ("200", {"200", "400", "404", "409", "422"}),
 }
 
 

@@ -19,6 +19,7 @@ from features.order_to_cash.repository import (
     post_invoice,
     post_payment,
 )
+from features.approval import service as approval
 from features.order_to_cash.service import credit_decision, discount_percent, invoice_totals
 from shared.auth import Client, require_scope
 from shared import idempotency
@@ -35,6 +36,7 @@ REFERENCE_ERRORS = {
     **IDEMPOTENT_ERRORS,
     404: {"description": "Invoice, vendor bill, payroll, atau pembayaran tidak ada"},
 }
+PENDING_APPROVAL = {202: {"description": "Masuk antrean persetujuan manual Keuangan"}}
 
 
 class InvoiceItem(BaseModel):
@@ -55,7 +57,7 @@ class InvoiceRequest(BaseModel):
     items: list[InvoiceItem] = Field(min_length=1)
 
 
-@router.post("/v1/invoices", status_code=201, responses=IDEMPOTENT_ERRORS)
+@router.post("/v1/invoices", status_code=201, responses={**PENDING_APPROVAL, **IDEMPOTENT_ERRORS})
 def create_invoice(
     body: InvoiceRequest,
     request: Request,
@@ -84,12 +86,24 @@ def create_invoice(
         **totals,
     }
     payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    status, response = post_invoice(
-        payload=payload,
-        key=idempotency_key,
-        payload_hash=payload_hash,
-        client_id=client.client_id,
-        request_id=request.state.request_id,
+    status, response = approval.gate(
+        "INVOICE",
+        args={
+            "payload": payload,
+            "key": idempotency_key,
+            "payload_hash": payload_hash,
+            "actor": client.client_id,
+            "request_id": request.state.request_id,
+        },
+        reference=body.sales_order_id,
+        amount_minor=payload["total_minor"],
+        execute=lambda a: post_invoice(
+            payload=a["payload"],
+            key=a["key"],
+            payload_hash=a["payload_hash"],
+            client_id=a["actor"],
+            request_id=a["request_id"],
+        ),
     )
     return JSONResponse(status_code=status, content=response)
 
@@ -192,7 +206,7 @@ def create_customer_advance(
 
 
 
-@router.post("/v1/customer-advance-refunds", status_code=201, responses=REFERENCE_ERRORS)
+@router.post("/v1/customer-advance-refunds", status_code=201, responses={**PENDING_APPROVAL, **REFERENCE_ERRORS})
 def create_customer_advance_refund(
     body: CustomerAdvanceRefundRequest,
     request: Request,
@@ -202,12 +216,24 @@ def create_customer_advance_refund(
     key = idempotency.require_key(idempotency_key)
     payload = body.model_dump(mode="json")
     payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    status, response = post_customer_advance_refund(
-        payload=payload,
-        key=key,
-        payload_hash=payload_hash,
-        client_id=client.client_id,
-        request_id=request.state.request_id,
+    status, response = approval.gate(
+        "CUSTOMER_ADVANCE_REFUND",
+        args={
+            "payload": payload,
+            "key": key,
+            "payload_hash": payload_hash,
+            "actor": client.client_id,
+            "request_id": request.state.request_id,
+        },
+        reference=body.sales_order_id,
+        amount_minor=None,
+        execute=lambda a: post_customer_advance_refund(
+            payload=a["payload"],
+            key=a["key"],
+            payload_hash=a["payload_hash"],
+            client_id=a["actor"],
+            request_id=a["request_id"],
+        ),
     )
     return JSONResponse(status_code=status, content=response)
 
@@ -221,7 +247,7 @@ class CreditNoteRequest(BaseModel):
     amount_minor: int = Field(gt=0)
 
 
-@router.post("/v1/credit-notes", status_code=201, responses=REFERENCE_ERRORS)
+@router.post("/v1/credit-notes", status_code=201, responses={**PENDING_APPROVAL, **REFERENCE_ERRORS})
 def create_credit_note(
     body: CreditNoteRequest,
     request: Request,
@@ -231,12 +257,24 @@ def create_credit_note(
     key = idempotency.require_key(idempotency_key)
     payload = body.model_dump(mode="json")
     payload_hash = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    status, response = post_credit_note(
-        payload=payload,
-        key=key,
-        payload_hash=payload_hash,
-        client_id=client.client_id,
-        request_id=request.state.request_id,
+    status, response = approval.gate(
+        "CREDIT_NOTE",
+        args={
+            "payload": payload,
+            "key": key,
+            "payload_hash": payload_hash,
+            "actor": client.client_id,
+            "request_id": request.state.request_id,
+        },
+        reference=body.complaint_id,
+        amount_minor=body.amount_minor,
+        execute=lambda a: post_credit_note(
+            payload=a["payload"],
+            key=a["key"],
+            payload_hash=a["payload_hash"],
+            client_id=a["actor"],
+            request_id=a["request_id"],
+        ),
     )
     return JSONResponse(status_code=status, content=response)
 

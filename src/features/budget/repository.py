@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import text
 
 from features.vendor_payroll.service import BusinessRuleError, reserve_budget
+from shared import idempotency
 from shared.db import engine
 from shared.errors import ApiError
 
@@ -170,3 +173,49 @@ def report(period: str | None = None) -> dict[str, int]:
             params,
         ).all()
     return {row.cost_center: int(row.remaining) for row in rows}
+
+
+def post_reservation(
+    *,
+    payload: dict,
+    key: str,
+    payload_hash: str,
+    actor: str,
+    request_id: str,
+    reuse: bool = False,
+) -> tuple[int, dict]:
+    with engine.begin() as connection:
+        stored = idempotency.read(connection, key, payload_hash)
+        if stored is not None:
+            return stored
+        result = reserve(
+            connection,
+            kind=payload["kind"],
+            external_ref=payload["external_ref"],
+            cost_center=payload["cost_center"],
+            period=payload["period"],
+            amount_minor=payload["amount_minor"],
+            auto_approval_minor=payload["auto_approval_minor"],
+            reuse=reuse,
+        )
+        response = {
+            "reservation_id": result["reservation_id"],
+            "kind": payload["kind"],
+            "status": result["status"],
+            "amount_minor": result["amount_minor"],
+            "remaining_minor": result["remaining_minor"],
+        }
+        connection.execute(
+            text(
+                "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                " VALUES (:who, :what, '{}', :after_json, :request_id)"
+            ),
+            {
+                "who": actor,
+                "what": f"budget-reservation.post {payload['external_ref']}",
+                "after_json": json.dumps(response, sort_keys=True),
+                "request_id": request_id,
+            },
+        )
+        idempotency.write(connection, key, payload_hash, 201, response)
+    return 201, response

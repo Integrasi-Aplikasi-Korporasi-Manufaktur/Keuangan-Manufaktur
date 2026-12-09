@@ -30,6 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from features.approval.api import router as approval_router
 from features.budget.api import router as budget_router
 from features.dashboard.api import router as dashboard_router
 from features.integration.api import router as integration_router
@@ -46,6 +47,7 @@ WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 app = FastAPI(title="Keuangan Manufaktur", version="0.1.0")
 errors.install(app)
 app.include_router(dashboard_router)
+app.include_router(approval_router)
 app.include_router(integration_router)
 app.include_router(invoice_router)
 app.include_router(ledger_router)
