@@ -1168,7 +1168,11 @@ tbody tr:hover td {
 
 .kv dd {
   margin: 0;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.kv dd.num {
+  text-align: left;
 }
 
 .request-side {

@@ -108,11 +108,69 @@ async function approvePaymentRow(paymentId: number) {
 
 const time = (value: string | null) =>
   value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "-";
-const fields = (item: Approval) =>
-  Object.entries(item.request ?? {}).filter(([, value]) => typeof value !== "object" || value === null);
+// Rincian payload mitra: label manusiawi, nilai uang Rp dengan pemisah titik.
+const LABELS: Record<string, string> = {
+  absent_minor: "Potongan absen",
+  amount_minor: "Nominal",
+  bill_date: "Tanggal tagihan",
+  bpjs_minor: "BPJS",
+  complaint_id: "Komplain",
+  cost_center: "Cost center",
+  customer_id: "Pelanggan",
+  description: "Deskripsi",
+  due_date: "Jatuh tempo",
+  estimated_salary_minor: "Estimasi gaji per orang",
+  external_ref: "Referensi",
+  gr_code: "Goods receipt",
+  gross_minor: "Gaji kotor",
+  headcount: "Jumlah orang",
+  invoice_date: "Tanggal invoice",
+  invoice_no: "Invoice",
+  issued_on: "Tanggal terbit",
+  item_code: "Kode barang",
+  kind: "Jenis",
+  lot_no: "Lot",
+  manpower_request_id: "Permintaan SDM",
+  payroll_run_id: "Run payroll",
+  period: "Periode",
+  po_code: "PO",
+  pph21_minor: "PPh 21",
+  qty: "Qty",
+  quantity: "Qty",
+  refunded_on: "Tanggal refund",
+  sales_order_id: "Sales order",
+  subtotal_minor: "Subtotal",
+  supplier_code: "Pemasok",
+  supplier_invoice_no: "No. tagihan pemasok",
+  tax_minor: "PPN",
+  term_days: "Termin (hari)",
+  total_minor: "Total",
+  unit_price_minor: "Harga satuan",
+};
+const HIDDEN = new Set(["currency", "auto_approval_minor"]);
+const isMoney = (key: string) => key.endsWith("_minor");
+const PAYROLL_LABELS: Record<string, string> = { amount_minor: "Gaji bersih", total_minor: "Total gaji bersih" };
+const label = (key: string, kind = "") =>
+  (kind === "PAYROLL_ACCRUAL" ? PAYROLL_LABELS[key] : undefined) ?? LABELS[key] ?? key.replace(/_minor$/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+function display(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "-";
+  if (typeof value === "number") return isMoney(key) ? `Rp ${format(value)}` : format(value);
+  return String(value);
+}
+const fields = (item: Approval) => {
+  const entries = Object.entries(item.request ?? {}).filter(
+    ([key, value]) => !HIDDEN.has(key) && (typeof value !== "object" || value === null),
+  );
+  return [...entries.filter(([key]) => !isMoney(key)), ...entries.filter(([key]) => isMoney(key))];
+};
 const lines = (item: Approval) => {
   const value = (item.request ?? {}).items ?? (item.request ?? {}).lines;
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+};
+const lineKeys = (item: Approval) => {
+  const keys = Object.keys(lines(item)[0] ?? {}).filter((key) => !HIDDEN.has(key));
+  // Kolom teks (kode, deskripsi) di depan, angka di belakang.
+  return [...keys.filter((key) => !isMoney(key)), ...keys.filter(isMoney)];
 };
 
 void refreshApprovalCount();
@@ -171,19 +229,28 @@ void refreshApprovalCount();
           <div v-if="expanded === item.approval_id" class="request-detail">
             <dl class="kv">
               <template v-for="[key, value] in fields(item)" :key="key">
-                <dt>{{ key }}</dt>
-                <dd>{{ value ?? "-" }}</dd>
+                <dt>{{ label(key, item.kind) }}</dt>
+                <dd :class="{ num: typeof value === 'number' }">{{ display(key, value) }}</dd>
               </template>
             </dl>
             <table v-if="lines(item).length" class="compact">
               <thead>
                 <tr>
-                  <th v-for="key in Object.keys(lines(item)[0])" :key="key" scope="col">{{ key }}</th>
+                  <th
+                    v-for="key in lineKeys(item)"
+                    :key="key"
+                    scope="col"
+                    :class="{ num: typeof lines(item)[0][key] === 'number' }"
+                  >
+                    {{ label(key, item.kind) }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="(line, index) in lines(item)" :key="index">
-                  <td v-for="key in Object.keys(lines(item)[0])" :key="key">{{ line[key] }}</td>
+                  <td v-for="key in lineKeys(item)" :key="key" :class="{ num: typeof line[key] === 'number' }">
+                    {{ display(key, line[key]) }}
+                  </td>
                 </tr>
               </tbody>
             </table>
