@@ -3,9 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "db:up": "docker compose -f compose.yaml -f compose.host.yaml up -d db",
+    "db:up": "docker compose -f compose.yaml -f compose.host.yaml up -d --wait db",
     "dev": "npm --prefix web run dev",
-    "dev:backend": "set -a && . ./.env && set +a && uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload",
+    "dev:backend": "set -a && . ./.env && set +a && uv run python scripts/check_db.py && uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload",
     "dev:all": "concurrently -n backend,frontend -c magenta,cyan \"npm run dev:backend\" \"npm run dev\"",
     "build": "npm --prefix web run build",
     "test:e2e": "npm --prefix web run test:e2e",
