@@ -16,11 +16,15 @@ class Kind:
 KINDS: dict[str, Kind] = {
     "INVOICE": Kind("Invoice penjualan", "CRM"),
     "CREDIT_NOTE": Kind("Credit note komplain", "CRM"),
-    "CUSTOMER_ADVANCE_REFUND": Kind("Refund DP pelanggan", "CRM"),
+    "CUSTOMER_ADVANCE": Kind("DP pelanggan", "CRM"),
     "VENDOR_BILL": Kind("Tagihan vendor", "SCM"),
     "VENDOR_DEBIT_NOTE": Kind("Debit note vendor", "SCM"),
     "PAYROLL_ACCRUAL": Kind("Payroll accrual", "HRM"),
     "BUDGET_RESERVATION": Kind("Reservasi anggaran gaji", "HRM"),
+    "PURCHASE_ORDER": Kind("Purchase order", "SCM"),
+    "MATERIAL_BUDGET_RESERVATION": Kind("Reservasi anggaran material", "SCM"),
+    "MATERIAL_CONSUMPTION": Kind("Konsumsi material konsinyasi", "SCM"),
+    "PRODUCTION_COST": Kind("Biaya produksi", "SCM"),
 }
 
 Executor = Callable[[dict], tuple[int, dict]]

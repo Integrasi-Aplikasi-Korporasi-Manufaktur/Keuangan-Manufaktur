@@ -84,6 +84,7 @@ def _post(
     *,
     reuse: bool = False,
     gated: bool = False,
+    kind: str = "BUDGET_RESERVATION",
 ):
     args = {
         "payload": payload,
@@ -94,11 +95,11 @@ def _post(
     }
     if gated:
         status, response = approval.gate(
-            "BUDGET_RESERVATION",
+            kind,
             args=args,
             reference=payload["external_ref"],
             amount_minor=payload["amount_minor"],
-            execute=lambda a: repository.post_reservation(**a),
+            execute=lambda a: repository.post_reservation(**a, reuse=reuse),
         )
     else:
         status, response = repository.post_reservation(**args, reuse=reuse)
@@ -135,7 +136,7 @@ def create_budget_reservation(
     )
 
 
-@router.post("/v1/material-budget-reservations", status_code=201, responses=RESERVATION_ERRORS)
+@router.post("/v1/material-budget-reservations", status_code=201, responses=GATED_RESERVATION_ERRORS)
 def create_material_budget_reservation(
     body: MaterialBudgetRequest,
     request: Request,
@@ -157,6 +158,8 @@ def create_material_budget_reservation(
         body.model_dump(mode="json"),
         client.client_id,
         reuse=True,
+        gated=True,
+        kind="MATERIAL_BUDGET_RESERVATION",
     )
 
 
