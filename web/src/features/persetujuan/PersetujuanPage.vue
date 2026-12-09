@@ -157,9 +157,15 @@ function display(key: string, value: unknown): string {
   if (typeof value === "number") return isMoney(key) ? `Rp ${format(value)}` : format(value);
   return String(value);
 }
+// Skalar yang sama dengan jumlah kolom lines pindah ke baris total tabel.
+const MOVED_TO_TOTAL: Record<string, string[]> = {
+  PAYROLL_ACCRUAL: ["total_minor", "gross_minor", "bpjs_minor", "pph21_minor"],
+  INVOICE: ["subtotal_minor"],
+};
 const fields = (item: Approval) => {
+  const moved = new Set(MOVED_TO_TOTAL[item.kind] ?? []);
   const entries = Object.entries(item.request ?? {}).filter(
-    ([key, value]) => !HIDDEN.has(key) && (typeof value !== "object" || value === null),
+    ([key, value]) => !HIDDEN.has(key) && !moved.has(key) && (typeof value !== "object" || value === null),
   );
   return [...entries.filter(([key]) => !isMoney(key)), ...entries.filter(([key]) => isMoney(key))];
 };
@@ -171,6 +177,20 @@ const lineKeys = (item: Approval) => {
   const keys = Object.keys(lines(item)[0] ?? {}).filter((key) => !HIDDEN.has(key));
   // Kolom teks (kode, deskripsi) di depan, angka di belakang.
   return [...keys.filter((key) => !isMoney(key)), ...keys.filter(isMoney)];
+};
+// Harga satuan itu tarif, bukan jumlah, jadi tidak ditotalkan.
+const totalFor = (item: Approval, key: string): string | null => {
+  if (key === "unit_price_minor") return null;
+  let total = 0;
+  let seen = false;
+  for (const line of lines(item)) {
+    const value = line[key];
+    if (typeof value === "number") {
+      total += value;
+      seen = true;
+    }
+  }
+  return seen ? display(key, total) : null;
 };
 
 void refreshApprovalCount();
@@ -253,6 +273,18 @@ void refreshApprovalCount();
                   </td>
                 </tr>
               </tbody>
+              <tfoot v-if="lines(item).length > 1">
+                <tr>
+                  <td
+                    v-for="(key, index) in lineKeys(item)"
+                    :key="`total-${key}`"
+                    :class="{ num: typeof lines(item)[0][key] === 'number' }"
+                  >
+                    <template v-if="index === 0">Total</template>
+                    <template v-else>{{ totalFor(item, key) ?? "" }}</template>
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>

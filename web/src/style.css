@@ -1019,6 +1019,11 @@ tbody tr:hover td {
   font-size: 12px;
 }
 
+.compact tfoot td {
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
 .nowrap {
   white-space: nowrap;
 }
