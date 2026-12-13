@@ -163,9 +163,54 @@ def test_reject_records_reason_and_notifies_requester(crm) -> None:
     assert callback["body"]["status"] == "REJECTED"
     assert callback["body"]["reason"] == "Harga tidak sesuai kontrak"
 
+    # Sesudah REJECTED, kirim ulang membuat attempt baru (202), bukan 422.
     replay = request_invoice()
-    assert replay.status_code == 422
-    assert replay.json()["error"]["code"] == "APPROVAL_REJECTED"
+    assert replay.status_code == 202, replay.text
+    assert replay.json()["status"] == "PENDING"
+    assert replay.json()["approval_id"] != approval_id
+
+
+def test_resubmit_after_reject_creates_new_attempt(crm) -> None:
+    first_id = request_invoice().json()["approval_id"]
+    rejected = client.post(
+        f"/v1/approvals/{first_id}/reject",
+        json={"reason": "Harga tidak sesuai kontrak"},
+        headers=bearer("fin-demo"),
+    )
+    assert rejected.status_code == 200, rejected.text
+    journals_before = scalar("SELECT count(*) FROM journal_entries")
+
+    # Key dan payload sama sesudah REJECTED: attempt baru 202.
+    second = request_invoice()
+    assert second.status_code == 202, second.text
+    second_id = second.json()["approval_id"]
+    assert second_id != first_id
+    assert second.json()["status"] == "PENDING"
+    assert scalar("SELECT count(*) FROM approval_requests") == 2
+
+    rejected_second = client.post(
+        f"/v1/approvals/{second_id}/reject",
+        json={"reason": "Harga tidak sesuai kontrak"},
+        headers=bearer("fin-demo"),
+    )
+    assert rejected_second.status_code == 200, rejected_second.text
+
+    # Amount berbeda sesudah REJECTED juga 202, bukan 409.
+    changed = {
+        **INVOICE,
+        "items": [{"description": "Bracket", "quantity": 2, "unit_price_minor": 6_000_000}],
+    }
+    third = request_invoice(changed)
+    assert third.status_code == 202, third.text
+    third_id = third.json()["approval_id"]
+    assert third_id != second_id
+    assert third.json()["status"] == "PENDING"
+    assert third.json()["amount_minor"] == 13_320_000
+
+    approved = client.post(f"/v1/approvals/{third_id}/approve", headers=bearer("fin-demo"))
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "APPROVED"
+    assert scalar("SELECT count(*) FROM journal_entries") == journals_before + 1
 
 
 def test_conflicting_payload_and_scope(crm) -> None:
