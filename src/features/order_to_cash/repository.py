@@ -15,6 +15,9 @@ from shared.db import engine
 from shared.periods import ensure_open
 from shared.errors import ApiError
 
+# Pembayaran di atas ambang ini butuh dua checker berbeda (approval_level 1 lalu 2).
+SECOND_APPROVER_THRESHOLD_MINOR = 10_000_000_000
+
 
 def _enqueue_invoice_callback(
     connection,
@@ -912,7 +915,8 @@ def _approve(
         payment = connection.execute(
             text(
                 "SELECT id, reference_type, reference_id, invoice_id, vendor_bill_id,"
-                " payroll_id, paid_on, amount_minor, status, maker"
+                " payroll_id, paid_on, amount_minor, status, maker, first_checker,"
+                " first_approved_at"
                 " FROM payments WHERE id = :id FOR UPDATE"
             ),
             {"id": payment_id},
@@ -928,6 +932,53 @@ def _approve(
                 422, "SELF_APPROVAL", "Maker tidak boleh menyetujui pembayarannya sendiri"
             )
         ensure_open(connection, payment.paid_on.isoformat()[:7])
+
+        if payment.amount_minor > SECOND_APPROVER_THRESHOLD_MINOR:
+            if not payment.first_checker:
+                first_approved_at = connection.execute(
+                    text(
+                        "UPDATE payments SET first_checker = :checker,"
+                        " first_approved_at = now() WHERE id = :id RETURNING first_approved_at"
+                    ),
+                    {"checker": checker, "id": payment_id},
+                ).scalar_one()
+                response = {
+                    "payment_id": payment_id,
+                    "reference_type": payment.reference_type,
+                    "reference_id": payment.reference_id,
+                    "status": "PENDING",
+                    "paid_on": payment.paid_on.isoformat(),
+                    "currency": "IDR",
+                    "amount_minor": payment.amount_minor,
+                    "maker": payment.maker,
+                    "checker": checker,
+                    "approved_at": None,
+                    "approval_level": 1,
+                    "requires_second_approval": True,
+                    "first_checker": checker,
+                    "first_approved_at": first_approved_at.isoformat(),
+                }
+                connection.execute(
+                    text(
+                        "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
+                        " VALUES (:who, :what, :before_json, :after_json, :request_id)"
+                    ),
+                    {
+                        "who": checker,
+                        "what": f"payment.first_approve {payment_id}",
+                        "before_json": json.dumps({"status": "PENDING"}),
+                        "after_json": json.dumps(response, sort_keys=True),
+                        "request_id": request_id,
+                    },
+                )
+                idempotency.write(connection, key, payload_hash, 200, response)
+                return 200, response, []
+            if checker == payment.first_checker:
+                raise ApiError(
+                    422,
+                    "SELF_APPROVAL",
+                    "Checker kedua harus berbeda dari checker pertama",
+                )
 
         attempt_ids: list[int] = []
         reference_status = ""
@@ -1229,6 +1280,13 @@ def _approve(
             "journal_entry_id": journal_entry_id,
             **extra,
         }
+        if payment.amount_minor > SECOND_APPROVER_THRESHOLD_MINOR:
+            response["approval_level"] = 2
+            response["requires_second_approval"] = False
+            response["first_checker"] = payment.first_checker
+        else:
+            response["approval_level"] = 1
+            response["requires_second_approval"] = False
         connection.execute(
             text(
                 "INSERT INTO audit_events (who, what, before_json, after_json, request_id)"
