@@ -5,6 +5,7 @@ import type {
   Dashboard,
   IntegrationKind,
   IntegrationResponse,
+  PendingPayment,
   Problem,
 } from "./types";
 
@@ -84,8 +85,12 @@ export const approveRequest = (token: string, id: number) =>
 export const rejectRequest = (token: string, id: number, reason: string) =>
   send<Approval>(token, `/v1/approvals/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
 
-export const approvePayment = (token: string, paymentId: number) =>
-  send<Record<string, unknown>>(token, `/v1/payments/${paymentId}/approve`, {
+export const approvePayment = (token: string, payment: PendingPayment) =>
+  send<Record<string, unknown>>(token, `/v1/payments/${payment.payment_id}/approve`, {
     method: "POST",
-    headers: { "Idempotency-Key": `payment-approve:${paymentId}` },
+    headers: {
+      "Idempotency-Key": payment.first_checker
+        ? `payment-approve:${payment.payment_id}:2`
+        : `payment-approve:${payment.payment_id}`,
+    },
   });

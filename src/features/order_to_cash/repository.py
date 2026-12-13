@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from features.order_to_cash import callbacks
 from features.order_to_cash.service import aging_bucket, payment_status, ppn_minor
-from shared import idempotency
+from shared import events, idempotency
 from shared.db import engine
 from shared.periods import ensure_open
 from shared.errors import ApiError
@@ -891,13 +891,17 @@ def post_payment(
     *, payload: dict, key: str, payload_hash: str, maker: str, request_id: str
 ) -> tuple[int, dict]:
     try:
-        return _insert_payment(payload, key, payload_hash, maker, request_id)
+        status, response = _insert_payment(payload, key, payload_hash, maker, request_id)
     except IntegrityError:
         with engine.connect() as connection:
             stored = idempotency.read(connection, key, payload_hash)
         if stored is not None:
             return stored
         raise ApiError(409, "PAYMENT_EXISTS", "Pembayaran sudah tercatat") from None
+    events.publish(
+        "payment.created", {"payment_id": response.get("payment_id"), "status": response.get("status")}
+    )
+    return status, response
 
 
 def _approve(
@@ -1319,4 +1323,8 @@ def approve_payment(
         raise ApiError(409, "PAYMENT_NOT_PENDING", "Pembayaran sudah diproses") from None
     for attempt_id in attempt_ids:
         callbacks.attempt(attempt_id)
+    data: dict[str, object] = {"payment_id": payment_id, "status": response.get("status")}
+    if "approval_level" in response:
+        data["approval_level"] = response["approval_level"]
+    events.publish("payment.updated", data)
     return status, response

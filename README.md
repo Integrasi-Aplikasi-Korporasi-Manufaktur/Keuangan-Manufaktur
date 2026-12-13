@@ -92,8 +92,26 @@ Build pertama hanya terjadi di jalur Docker dan mengunduh image (beberapa menit)
 | `scm-kel8` | `demo` | `ap:write` |
 | `hrm-kel12` | `demo` | `payroll:write` |
 | `fin-checker` | `demo` | `internal:write`; checker pembayaran, tidak boleh sama dengan maker |
+| `fin-manager` | `demo` | `internal:write`; checker kedua pembayaran besar, tidak boleh sama dengan maker dan checker pertama |
 
 Semua klien punya `dashboard:read`. Token disimpan di `sessionStorage` browser.
+
+### Pembayaran besar (>Rp100.000.000): dua checker
+
+Ini berbeda dari gerbang approval D18. Gerbang D18 terjadi sebelum request diproses: divisi peminta mengajukan request, lalu 1 approver Keuangan menyetujui atau menolak. Aturan dua checker ini terjadi sesudahnya, saat pencatatan pembayaran: pembayaran di atas Rp100.000.000 hanya menjadi `PAID` setelah disetujui dua checker yang berbeda, dan keduanya berbeda dari maker.
+
+Contoh kasus nyata, invoice Rp850.000.000:
+
+1. Customer mentransfer penuh Rp850.000.000 ke rekening perusahaan. Uang sudah masuk, tetapi invoice belum lunas di sistem.
+2. Staf `fin-demo` mencatat pembayaran itu lewat API sebagai maker. Status pembayaran menjadi `PENDING`.
+3. `fin-checker` menyetujui pembayaran itu. Tampilan menunjukkan 1/2, dan `first_checker` terisi `fin-checker`.
+4. Status tetap `PENDING`. Belum ada jurnal yang dibuat, dan CRM belum menerima callback apa pun.
+5. `fin-manager` menyetujui pembayaran yang sama. Tampilan menunjukkan 2/2, status berubah menjadi `PAID`.
+6. Sistem membuat jurnal Dr Kas / Cr Piutang sebesar Rp850.000.000, lalu mengirim callback `PAID` dan PATCH `COMPLETED` ke CRM.
+
+Akun ketiga perlu ada karena maker tidak boleh menjadi checker, dan checker pertama tidak boleh menjadi checker kedua. Dua akun demo `fin-demo` dan `fin-checker` habis dipakai untuk maker dan checker pertama, jadi persetujuan kedua tidak punya akun yang sah.
+
+`fin-checker` dan `fin-manager` sama-sama login dari dropdown pilihan akun dengan secret demo `demo`. Keduanya bisa login dari device lain melalui URL yang sama, misalnya alamat LAN atau ngrok. Untuk berganti akun, klik **Keluar** terlebih dahulu, lalu login lagi dengan akun yang dipilih dari dropdown.
 
 Hentikan tanpa menghapus data:
 

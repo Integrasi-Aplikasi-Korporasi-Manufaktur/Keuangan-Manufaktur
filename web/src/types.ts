@@ -50,6 +50,7 @@ export type PendingPayment = {
   paid_on: string;
   amount_minor: number;
   maker: string;
+  first_checker: string | null;
 };
 export type PayrollAccrual = {
   run_id: string;

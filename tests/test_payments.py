@@ -164,7 +164,7 @@ def test_large_payment_requires_two_distinct_checkers(crm) -> None:
             text(
                 "INSERT INTO api_clients (client_id, secret_hash, scopes)"
                 " SELECT 'fin-checker-2', secret_hash, scopes FROM api_clients"
-                " WHERE client_id = 'fin-checker'"
+                " WHERE client_id = 'fin-checker' ON CONFLICT (client_id) DO NOTHING"
             )
         )
     invoice = create_invoice(unit_price_minor=20_000_000_000)

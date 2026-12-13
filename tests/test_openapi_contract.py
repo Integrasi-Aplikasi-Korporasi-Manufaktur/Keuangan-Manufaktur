@@ -47,6 +47,7 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("POST", "/v1/payroll-accruals"): ("201", {"201", "202", "400", "409", "422"}),
     ("GET", "/v1/payroll-accruals/{run_id}"): ("200", {"200", "400", "404"}),
     ("GET", "/v1/approvals"): ("200", {"200", "400"}),
+    ("GET", "/v1/approvals/stream"): ("200", {"200", "400", "401"}),
     ("GET", "/v1/approvals/{approval_id}"): ("200", {"200", "400", "404"}),
     ("POST", "/v1/approvals/{approval_id}/approve"): ("200", {"200", "400", "404", "409", "422"}),
     ("POST", "/v1/approvals/{approval_id}/reject"): ("200", {"200", "400", "404", "409", "422"}),

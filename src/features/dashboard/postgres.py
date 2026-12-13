@@ -47,7 +47,7 @@ def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
         ).all()
         payment_rows = connection.execute(
             text(
-                "SELECT id, reference_type, reference_id, paid_on, amount_minor, maker"
+                "SELECT id, reference_type, reference_id, paid_on, amount_minor, maker, first_checker"
                 " FROM payments WHERE status = 'PENDING' ORDER BY id"
             )
         ).all()
@@ -117,6 +117,7 @@ def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
             "paid_on": row.paid_on.isoformat(),
             "amount_minor": row.amount_minor,
             "maker": row.maker,
+            "first_checker": row.first_checker,
         }
         for row in payment_rows
     ]

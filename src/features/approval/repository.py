@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from features.approval.service import KINDS
 from features.order_to_cash import callbacks
-from shared import idempotency
+from shared import events, idempotency
 from shared.db import engine
 from shared.errors import ApiError
 
@@ -65,7 +65,11 @@ def submit(kind: str, *, args: dict, reference: str, amount_minor: int | None) -
     belum REJECTED, key lama tetap idempoten (409 bila payload berbeda).
     """
 
+    created = False
+
     def _insert(connection, effective_key: str):
+        nonlocal created
+        created = True
         row = connection.execute(
             text(
                 "INSERT INTO approval_requests (kind, requester, reference, amount_minor,"
@@ -116,6 +120,8 @@ def submit(kind: str, *, args: dict, reference: str, amount_minor: int | None) -
                 row = _insert(connection, args["key"])
             elif row.payload_hash != args["payload_hash"]:
                 raise ApiError(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key yang sama dipakai dengan payload berbeda")
+    if created:
+        events.publish("approval.created", {"approval_id": int(row.id), "status": row.status})
     if row.status == "APPROVED":
         return int(row.result_status), json.loads(row.result_json)
     return 202, _body(row, with_request=False)
@@ -188,6 +194,7 @@ def approve(approval_id: int, *, approver: str, request_id: str) -> dict[str, ob
         attempt_id = _enqueue_decision(connection, row, request_id)
     if attempt_id is not None:
         callbacks.attempt(attempt_id)
+    events.publish("approval.decided", {"approval_id": approval_id, "status": "APPROVED"})
     return _body(row)
 
 
@@ -212,6 +219,7 @@ def reject(approval_id: int, *, approver: str, reason: str, request_id: str) -> 
         attempt_id = _enqueue_decision(connection, row, request_id)
     if attempt_id is not None:
         callbacks.attempt(attempt_id)
+    events.publish("approval.decided", {"approval_id": approval_id, "status": "REJECTED"})
     return _body(row)
 
 
