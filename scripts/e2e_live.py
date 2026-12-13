@@ -203,10 +203,16 @@ def main() -> None:
     r = web.post(f"{SCM}/workforce/overtime", timeout=15, data={
         "employee_code": employee_code, "work_date": f"{PERIOD}-15", "hours": "4", "note": "E2E live"})
     ok("SCM catat lembur", r.status_code in (200, 302), r.status_code)
-    r = requests.post(f"{HRM}/api/v1/payroll/generate", json={"period": PERIOD, "sync_external": True}, timeout=60)
+    # Endpoint internal HRM wajib sesi login operator (bukan token OAuth eksternal).
+    hrm_web = requests.Session()
+    r = hrm_web.post(f"{HRM}/login", timeout=15, data={
+        "username": os.environ.get("HRM_UI_USERNAME", "admin"),
+        "password": os.environ.get("HRM_UI_PASSWORD", "hrm12345")})
+    ok("HRM login operator", r.status_code == 200, r.status_code)
+    r = hrm_web.post(f"{HRM}/api/v1/payroll/generate", json={"period": PERIOD, "sync_external": True}, timeout=60)
     ok("HRM generate payroll (lembur SCM disinkron)", r.status_code == 200, r.text[:300])
     run_id = r.json()["payroll_run"]["batch_code"]
-    r = requests.post(f"{HRM}/api/v1/payroll/{PERIOD}/submit-finance", timeout=60)
+    r = hrm_web.post(f"{HRM}/api/v1/payroll/{PERIOD}/submit-finance", timeout=60)
     ok("HRM kirim PayrollAccrual ke Keuangan", r.status_code == 200, r.text[:300])
     approve_pending()
     r = requests.get(f"{FIN}/v1/payroll-accruals/{run_id}", headers=token("hrm-kel12"), timeout=15)
