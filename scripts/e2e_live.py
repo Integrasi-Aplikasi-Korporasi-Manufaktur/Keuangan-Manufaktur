@@ -47,6 +47,30 @@ def token(client_id: str, secret: str = "demo") -> dict:
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
+def approve_pending(approval_id=None):
+    """Setujui antrean approval manual Keuangan (balasan 202).
+
+    Tanpa approval_id: setujui semua PENDING saat ini. Mengembalikan
+    daftar (approval_id, status_code, cuplikan respons) untuk pemeriksaan
+    di pemanggil yang menargetkan satu permintaan.
+    """
+    fin = token("fin-demo")
+    if approval_id is None:
+        r = requests.get(f"{FIN}/v1/approvals", params={"status": "PENDING"}, headers=fin, timeout=15)
+        if r.status_code != 200:
+            return []
+        approval_id = [it.get("approval_id") or it.get("id") for it in r.json().get("items", [])]
+    elif not isinstance(approval_id, list):
+        approval_id = [approval_id]
+    done = []
+    for aid in approval_id:
+        if aid is None:
+            continue
+        r = requests.post(f"{FIN}/v1/approvals/{aid}/approve", headers=fin, timeout=30)
+        done.append((aid, r.status_code, r.text[:200]))
+    return done
+
+
 def main() -> None:
     for name, url in (("Keuangan", FIN + "/healthz"), ("CRM", CRM + "/health"),
                       ("HRM", HRM + "/health"), ("SCM", SCM + "/health")):
@@ -81,7 +105,14 @@ def main() -> None:
     r = requests.post(f"{CRM}/v1/sales-orders/{oid}/confirm", timeout=30)
     ok("CRM confirm (cek kredit Keuangan)", r.status_code == 200 and r.json()["status"] == "CONFIRMED", r.text)
     r = requests.post(f"{CRM}/v1/sales-orders/{oid}/advance", json={}, timeout=30)
-    ok("CRM catat DP 30% ke Keuangan", r.status_code == 200 and bool(r.json().get("advance_reference")), r.text)
+    body = r.json()
+    if body.get("approval_id") is not None:
+        # MANUAL_APPROVAL_KINDS aktif: DP masuk antrean 202, setujui dulu di Keuangan.
+        res = approve_pending(body["approval_id"])
+        ok("Keuangan setujui DP (approval manual)", bool(res) and res[0][1] == 200, res)
+        r = requests.get(f"{CRM}/v1/sales-orders/{oid}", timeout=15)
+        body = r.json()
+    ok("CRM catat DP 30% ke Keuangan", r.status_code == 200 and bool(body.get("advance_reference")) and not body.get("dp_pending"), body)
     r = requests.get(f"{SCM}/v1/scm/production-requests/{ref}", headers=crm_scm, timeout=15)
     ok("SCM menerima production request dari CRM",
        r.status_code == 200 and r.json()["status"] in ("MATERIAL_READY", "MATERIAL_SHORTAGE"), r.text)
@@ -92,8 +123,10 @@ def main() -> None:
     ok("SCM login web", r.status_code == 200, r.status_code)
     r = web.post(f"{SCM}/orders/{ref}/produced", timeout=30)
     ok("SCM produksi selesai (biaya ke Keuangan)", r.status_code in (200, 302), r.status_code)
+    approve_pending()
     r = web.post(f"{SCM}/orders/{ref}/ship", timeout=30)
     ok("SCM kirim barang (callback SHIPPED ke CRM)", r.status_code in (200, 302), r.status_code)
+    approve_pending()
     r = requests.get(f"{CRM}/v1/sales-orders/{oid}", timeout=15)
     body = r.json()
     ok("CRM SO SHIPPED berinvoice", body["status"] == "SHIPPED" and bool(body.get("invoice_id")), body)
@@ -117,8 +150,10 @@ def main() -> None:
     r = requests.patch(f"{CRM}/v1/complaints/{complaint['id']}/decision", timeout=30,
                        json={"decision": "POTONGAN_HARGA", "credit_amount": 10_000})
     ok("CRM credit note ke Keuangan", r.status_code == 200, r.text)
+    approve_pending()
     r = web.post(f"{SCM}/complaints/{cid_number}/debit-note", timeout=30, data={})
     ok("SCM minta vendor debit note ke Keuangan", r.status_code in (200, 302), r.status_code)
+    approve_pending()
     page = web.get(f"{SCM}/complaints/{cid_number}", timeout=15).text
     ok("Keuangan callback debit note tercatat di SCM", re.search(r"VDN-\d+", page) is not None, page[:200])
 
@@ -173,6 +208,7 @@ def main() -> None:
     run_id = r.json()["payroll_run"]["batch_code"]
     r = requests.post(f"{HRM}/api/v1/payroll/{PERIOD}/submit-finance", timeout=60)
     ok("HRM kirim PayrollAccrual ke Keuangan", r.status_code == 200, r.text[:300])
+    approve_pending()
     r = requests.get(f"{FIN}/v1/payroll-accruals/{run_id}", headers=token("hrm-kel12"), timeout=15)
     ok("Keuangan payroll accrual POSTED", r.status_code == 200 and r.json()["status"] == "POSTED", r.text)
 
