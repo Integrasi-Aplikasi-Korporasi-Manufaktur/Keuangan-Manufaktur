@@ -150,6 +150,7 @@ def build_plan(connection, prefixes: list[str]) -> dict[str, list[str] | dict[st
     keys += [f"invoice:{order}" for order in orders]
     keys += [f"production-cost:{order}" for order in orders]
     keys += [f"payment:INVOICE:{invoice_no}" for invoice_no in invoice_nos]
+    keys += [f"payment:INVOICE:{invoice_no}:1" for invoice_no in invoice_nos]
     keys += [f"payment-approve:{row.id}" for row in payments]
     keys += [f"credit-note:{complaint}" for complaint in complaint_ids]
     keys += [f"vendor-debit-note:{complaint}" for complaint in complaint_ids]

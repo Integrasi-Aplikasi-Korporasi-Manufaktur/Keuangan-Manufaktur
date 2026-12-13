@@ -163,7 +163,7 @@ def main() -> None:
                          "via scripts/manage_api_key.py di Keuangan, lalu export ke env.")
     body = requests.get(f"{CRM}/v1/sales-orders/{oid}", timeout=15).json()
     total_minor = int(body.get("outstanding_amount") or body["invoice_total"])
-    r = requests.post(f"{FIN}/v1/payments", headers={**fin_demo, "Idempotency-Key": f"payment:INVOICE:{invoice_no}"},
+    r = requests.post(f"{FIN}/v1/payments", headers={**fin_demo, "Idempotency-Key": f"payment:INVOICE:{invoice_no}:1"},
                       json={"reference_type": "INVOICE", "reference_id": invoice_no,
                             "paid_on": date.today().isoformat(), "amount_minor": total_minor}, timeout=15)
     ok("Keuangan buat pembayaran (maker)", r.status_code == 201, r.text)
