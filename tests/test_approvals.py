@@ -99,6 +99,25 @@ def test_gated_invoice_waits_then_posts_on_approve(crm) -> None:
     assert decision["decided_by"] == "fin-demo"
     assert decision["result"]["invoice_no"] == "INV-SO-APR-1"
     assert scalar("SELECT count(*) FROM invoices") == 1
+    # Jurnal baru lahir saat approve, bukan saat permintaan masuk (202 di atas).
+    assert scalar("SELECT count(*) FROM journal_entries") == 1
+    entry_id = scalar("SELECT journal_entry_id FROM invoices")
+    with engine.connect() as connection:
+        lines = {
+            row.account: (row.debit_minor, row.credit_minor)
+            for row in connection.execute(
+                text(
+                    "SELECT account, debit_minor, credit_minor FROM journal_lines"
+                    " WHERE entry_id = :id"
+                ),
+                {"id": entry_id},
+            )
+        }
+    assert lines == {
+        "Piutang": (11_100_000, 0),
+        "Pendapatan": (0, 10_000_000),
+        "PPN Keluar": (0, 1_100_000),
+    }
     # Invoice tetap atas nama pemohon CRM, persetujuan atas nama Keuangan.
     assert scalar("SELECT count(*) FROM audit_events WHERE who = 'crm-kel7' AND what LIKE 'invoice.post%'") == 1
     assert scalar("SELECT count(*) FROM audit_events WHERE who = 'fin-demo' AND what LIKE 'approval.approve%'") == 1
@@ -204,3 +223,31 @@ def test_budget_reservation_is_gated(monkeypatch) -> None:
     assert approved.status_code == 200, approved.text
     assert approved.json()["result"]["kind"] == "SALARY"
     assert scalar("SELECT count(*) FROM budget_reservations WHERE external_ref = 'MR-APR-1'") == 1
+
+
+def test_gated_production_cost_records_without_journal(monkeypatch) -> None:
+    # PRODUCTION_COST memang tidak berjurnal: tabelnya tanpa journal_entry_id dan
+    # kontrak tidak menjanjikan jurnal. Approval hanya mencatat biaya produksi;
+    # jurnal HPP lahir dari konsumsi material.
+    monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "PRODUCTION_COST")
+    monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "1")
+    response = client.post(
+        "/v1/production-costs",
+        json={
+            "order_code": "SO-APR-PC",
+            "amount_minor": 62_000_000,
+            "recorded_on": "2026-11-22",
+            "currency": "IDR",
+        },
+        headers={**bearer("scm-kel8"), "Idempotency-Key": "production-cost:SO-APR-PC"},
+    )
+    assert response.status_code == 202, response.text
+    approval_id = response.json()["approval_id"]
+    assert scalar("SELECT count(*) FROM production_costs") == 0
+    assert scalar("SELECT count(*) FROM journal_entries") == 0
+
+    approved = client.post(f"/v1/approvals/{approval_id}/approve", headers=bearer("fin-demo"))
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["result"]["status"] == "RECORDED"
+    assert scalar("SELECT count(*) FROM production_costs") == 1
+    assert scalar("SELECT count(*) FROM journal_entries") == 0
