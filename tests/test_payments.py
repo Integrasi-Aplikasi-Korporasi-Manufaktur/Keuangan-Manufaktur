@@ -156,6 +156,55 @@ def test_full_payment_approval_posts_journal_and_callback(crm) -> None:
     ]
 
 
+def test_large_payment_requires_two_distinct_checkers(crm) -> None:
+    # Hanya fin-demo dan fin-checker yang punya internal:write; tambah checker kedua
+    # dengan hash dan scope yang sama agar approve kedua punya orang berbeda.
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO api_clients (client_id, secret_hash, scopes)"
+                " SELECT 'fin-checker-2', secret_hash, scopes FROM api_clients"
+                " WHERE client_id = 'fin-checker'"
+            )
+        )
+    invoice = create_invoice(unit_price_minor=20_000_000_000)
+    assert invoice["total_minor"] > 10_000_000_000
+    payment_id = create_payment(invoice["total_minor"]).json()["payment_id"]
+    journals_before = scalar("SELECT count(*) FROM journal_entries")
+
+    first = approve(payment_id, checker="fin-checker", key=f"payment-approve:{payment_id}:1")
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["status"] == "PENDING"
+    assert body["checker"] == "fin-checker"
+    assert body["approval_level"] == 1
+    assert body["requires_second_approval"] is True
+    assert body["first_checker"] == "fin-checker"
+    assert body["first_approved_at"]
+    # Tingkat pertama belum memposting jurnal pembayaran.
+    assert scalar("SELECT count(*) FROM journal_entries") == journals_before
+    assert scalar("SELECT status FROM payments") == "PENDING"
+
+    same_checker = approve(
+        payment_id, checker="fin-checker", key=f"payment-approve:{payment_id}:2"
+    )
+    assert same_checker.status_code == 422, same_checker.text
+    assert same_checker.json()["error"]["code"] == "SELF_APPROVAL"
+    assert scalar("SELECT count(*) FROM journal_entries") == journals_before
+
+    second = approve(
+        payment_id, checker="fin-checker-2", key=f"payment-approve:{payment_id}:3"
+    )
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["status"] == "PAID"
+    assert body["checker"] == "fin-checker-2"
+    assert body["approval_level"] == 2
+    assert body["requires_second_approval"] is False
+    assert body["first_checker"] == "fin-checker"
+    assert scalar("SELECT count(*) FROM journal_entries") == journals_before + 1
+
+
 def test_partial_payment_maps_to_partial(crm) -> None:
     create_invoice()
     payment = create_payment(5_000_000).json()

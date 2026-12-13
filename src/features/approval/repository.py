@@ -58,50 +58,66 @@ def _audit(connection, who: str, what: str, before: dict, after: dict, request_i
 
 
 def submit(kind: str, *, args: dict, reference: str, amount_minor: int | None) -> tuple[int, dict]:
-    """Simpan permintaan sebagai PENDING. Kirim ulang dengan key sama mengembalikan status terakhir."""
-    with engine.begin() as connection:
-        # Permintaan yang sudah diposting sebelum gerbang aktif tetap dijawab idempoten.
-        stored = idempotency.read(connection, args["key"], args["payload_hash"])
-        if stored is not None:
-            return stored
+    """Simpan permintaan sebagai PENDING. Kirim ulang dengan key sama mengembalikan status terakhir.
+
+    Sesudah REJECTED, kirim ulang membuat attempt baru (202) dengan key efektif
+    ``<key>#<id attempt terakhir>``; payload boleh berbeda. Selama attempt terakhir
+    belum REJECTED, key lama tetap idempoten (409 bila payload berbeda).
+    """
+
+    def _insert(connection, effective_key: str):
         row = connection.execute(
-            text(f"SELECT {COLUMNS}, payload_hash FROM approval_requests WHERE idempotency_key = :key"),
-            {"key": args["key"]},
+            text(
+                "INSERT INTO approval_requests (kind, requester, reference, amount_minor,"
+                " idempotency_key, payload_hash, args_json, request_id)"
+                " VALUES (:kind, :requester, :reference, :amount_minor, :key, :payload_hash,"
+                " :args_json, :request_id)"
+                f" RETURNING {COLUMNS}, payload_hash"
+            ),
+            {
+                "kind": kind,
+                "requester": args["actor"],
+                "reference": reference,
+                "amount_minor": amount_minor,
+                "key": effective_key,
+                "payload_hash": args["payload_hash"],
+                "args_json": json.dumps(args, sort_keys=True),
+                "request_id": args["request_id"],
+            },
         ).first()
-        if row is None:
-            row = connection.execute(
-                text(
-                    "INSERT INTO approval_requests (kind, requester, reference, amount_minor,"
-                    " idempotency_key, payload_hash, args_json, request_id)"
-                    " VALUES (:kind, :requester, :reference, :amount_minor, :key, :payload_hash,"
-                    " :args_json, :request_id)"
-                    f" RETURNING {COLUMNS}, payload_hash"
-                ),
-                {
-                    "kind": kind,
-                    "requester": args["actor"],
-                    "reference": reference,
-                    "amount_minor": amount_minor,
-                    "key": args["key"],
-                    "payload_hash": args["payload_hash"],
-                    "args_json": json.dumps(args, sort_keys=True),
-                    "request_id": args["request_id"],
-                },
-            ).first()
-            _audit(
-                connection,
-                args["actor"],
-                f"approval.submit {kind} {reference}",
-                {},
-                {"approval_id": int(row.id), "status": "PENDING"},
-                args["request_id"],
-            )
-        elif row.payload_hash != args["payload_hash"]:
-            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key yang sama dipakai dengan payload berbeda")
+        _audit(
+            connection,
+            args["actor"],
+            f"approval.submit {kind} {reference}",
+            {},
+            {"approval_id": int(row.id), "status": "PENDING"},
+            args["request_id"],
+        )
+        return row
+
+    with engine.begin() as connection:
+        # Attempt terakhir untuk base key: key itu sendiri atau rantai ``key#<id>``.
+        row = connection.execute(
+            text(
+                f"SELECT {COLUMNS}, payload_hash FROM approval_requests"
+                " WHERE idempotency_key = :key OR starts_with(idempotency_key, :prefix)"
+                " ORDER BY id DESC LIMIT 1"
+            ),
+            {"key": args["key"], "prefix": f"{args['key']}#"},
+        ).first()
+        if row is not None and row.status == "REJECTED":
+            row = _insert(connection, f"{args['key']}#{int(row.id)}")
+        else:
+            # Permintaan yang sudah diposting sebelum gerbang aktif tetap dijawab idempoten.
+            stored = idempotency.read(connection, args["key"], args["payload_hash"])
+            if stored is not None:
+                return stored
+            if row is None:
+                row = _insert(connection, args["key"])
+            elif row.payload_hash != args["payload_hash"]:
+                raise ApiError(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key yang sama dipakai dengan payload berbeda")
     if row.status == "APPROVED":
         return int(row.result_status), json.loads(row.result_json)
-    if row.status == "REJECTED":
-        raise ApiError(422, "APPROVAL_REJECTED", f"Permintaan ditolak Keuangan: {row.reason}")
     return 202, _body(row, with_request=False)
 
 
