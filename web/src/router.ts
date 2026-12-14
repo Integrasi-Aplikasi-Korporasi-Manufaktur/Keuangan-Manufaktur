@@ -49,7 +49,7 @@ export const router = createRouter({
       path: "/utang",
       component: UtangPage,
       meta: {
-        title: "Utang & pembayaran",
+        title: "Utang vendor",
         description: "Tagihan vendor dari SCM dan pembayaran yang menunggu persetujuan checker.",
       },
     },

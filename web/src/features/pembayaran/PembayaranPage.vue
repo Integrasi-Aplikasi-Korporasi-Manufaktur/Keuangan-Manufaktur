@@ -19,6 +19,7 @@ const TYPES = [
   { value: "PAYROLL_BPJS", label: "Setor BPJS" },
 ];
 
+const PER_PAGE = 10;
 const today = new Date().toLocaleDateString("en-CA");
 const obligations = ref<Paged<PaymentObligation> | null>(null);
 const history = ref<Paged<PaymentRecord> | null>(null);
@@ -46,10 +47,10 @@ const idempotencyKey = ref("");
 
 const isMaker = computed(() => session.clientLabel === "fin-demo");
 const obligationPages = computed(() =>
-  Math.max(1, Math.ceil((obligations.value?.total ?? 0) / (obligations.value?.per_page ?? 20))),
+  Math.max(1, Math.ceil((obligations.value?.total ?? 0) / (obligations.value?.per_page ?? PER_PAGE))),
 );
 const historyPages = computed(() =>
-  Math.max(1, Math.ceil((history.value?.total ?? 0) / (history.value?.per_page ?? 20))),
+  Math.max(1, Math.ceil((history.value?.total ?? 0) / (history.value?.per_page ?? PER_PAGE))),
 );
 
 function toProblem(error: unknown): Problem {
@@ -68,7 +69,7 @@ async function loadObligations() {
       q: obligationQ.value,
       sort: obligationSort.value,
       page: obligationPage.value,
-      perPage: 20,
+      perPage: PER_PAGE,
     });
     if (selected.value) {
       const current = obligations.value.items.find(
@@ -92,7 +93,7 @@ async function loadHistory() {
       q: historyQ.value,
       sort: historySort.value,
       page: historyPage.value,
-      perPage: 20,
+      perPage: PER_PAGE,
     });
   } catch (error) {
     problem.value = toProblem(error);
@@ -246,12 +247,12 @@ onUnmounted(() => events?.close());
   </p>
   <p v-if="loading" class="status">Memuat pembayaran…</p>
 
-  <section class="grid-2" aria-label="Pencatatan pembayaran">
+  <section class="pay-stack" aria-label="Pencatatan pembayaran">
     <div class="panel">
       <header class="panel-head">
         <div>
           <h2 id="obligations-title">Daftar kewajiban</h2>
-          <p class="panel-sub">Pilih kewajiban yang pembayarannya akan dicatat oleh maker.</p>
+          <p class="panel-sub">Klik referensi untuk mencatat pembayarannya. Form pencatatan muncul di bawah daftar.</p>
         </div>
         <span class="count">{{ obligations?.total ?? 0 }} kewajiban</span>
       </header>
@@ -297,7 +298,6 @@ onUnmounted(() => events?.close());
               <tr>
                 <th scope="col">Jenis</th>
                 <th scope="col">Referensi</th>
-                <th scope="col">Konteks</th>
                 <th scope="col" class="num">Sisa</th>
                 <th scope="col">Status</th>
               </tr>
@@ -307,7 +307,7 @@ onUnmounted(() => events?.close());
                 v-for="item in obligations.items"
                 :key="`${item.reference_type}:${item.reference_id}`"
               >
-                <td class="nowrap">{{ paymentType(item.reference_type) }}</td>
+                <td>{{ paymentType(item.reference_type) }}</td>
                 <td>
                   <button
                     class="linklike strong"
@@ -317,9 +317,8 @@ onUnmounted(() => events?.close());
                   >
                     {{ item.reference_id }}
                   </button>
-                  <div class="muted small">{{ obligationDate(item) }}</div>
+                  <div class="muted small">{{ context(item) }} · {{ obligationDate(item) }}</div>
                 </td>
-                <td class="nowrap muted">{{ context(item) }}</td>
                 <td class="num strong">{{ format(item.outstanding_minor) }}</td>
                 <td>
                   <span class="badge warning">{{ pendingBadge(item) }}</span>
@@ -338,12 +337,13 @@ onUnmounted(() => events?.close());
           :page="obligationPage"
           :pages="obligationPages"
           :total="obligations.total"
+          :per-page="PER_PAGE"
           @update:page="changeObligationPage"
         />
       </template>
     </div>
 
-    <div class="panel" aria-labelledby="record-title">
+    <div v-if="selected" class="panel" aria-labelledby="record-title">
       <header class="panel-head">
         <div>
           <h2 id="record-title">Catat pembayaran</h2>
@@ -351,8 +351,7 @@ onUnmounted(() => events?.close());
         </div>
       </header>
 
-      <p v-if="!selected" class="panel-empty">Pilih kewajiban di daftar untuk melihat rinciannya.</p>
-      <template v-else>
+      <template v-if="selected">
         <div class="panel-note">
           <span><strong>{{ paymentType(selected.reference_type) }}</strong> · {{ selected.reference_id }}</span>
           <span class="muted">{{ context(selected) }} · {{ obligationDate(selected) }}</span>
@@ -388,7 +387,7 @@ onUnmounted(() => events?.close());
     <header class="panel-head">
       <div>
         <h2 id="history-title">Riwayat pencatatan</h2>
-        <p class="panel-sub">Semua payment yang pernah dibuat, termasuk yang sudah disetujui. Approval hanya dilakukan di Persetujuan.</p>
+        <p class="panel-sub">10 pembayaran per halaman, terbaru di atas. Approval dilakukan di Persetujuan.</p>
       </div>
       <span class="count">{{ history?.total ?? 0 }} pembayaran</span>
     </header>
@@ -431,26 +430,23 @@ onUnmounted(() => events?.close());
         <table>
           <thead>
             <tr>
-              <th scope="col">ID</th>
-              <th scope="col">Tanggal bayar</th>
-              <th scope="col">Jenis</th>
               <th scope="col">Referensi</th>
+              <th scope="col">Jenis</th>
               <th scope="col" class="num">Nominal</th>
-              <th scope="col">Maker</th>
-              <th scope="col">Checker</th>
+              <th scope="col">Maker → checker</th>
               <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="record in history.items" :key="record.payment_id">
-              <td class="nowrap muted">#{{ record.payment_id }}</td>
-              <td class="nowrap muted">{{ record.paid_on }}</td>
-              <td class="nowrap">{{ paymentType(record.reference_type) }}</td>
-              <td class="nowrap strong">{{ record.reference_id }}</td>
+              <td>
+                <span class="strong">{{ record.reference_id }}</span>
+                <div class="muted small">#{{ record.payment_id }} · {{ record.paid_on }}</div>
+              </td>
+              <td>{{ paymentType(record.reference_type) }}</td>
               <td class="num strong">{{ format(record.amount_minor) }}</td>
-              <td class="nowrap">{{ record.maker }}</td>
-              <td class="nowrap">
-                {{ checkerLabel(record) }}
+              <td>
+                {{ record.maker }} → {{ checkerLabel(record) }}
                 <div v-if="record.approved_at" class="muted small">{{ new Date(record.approved_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) }}</div>
               </td>
               <td>
@@ -465,6 +461,7 @@ onUnmounted(() => events?.close());
         :page="historyPage"
         :pages="historyPages"
         :total="history.total"
+        :per-page="PER_PAGE"
         @update:page="changeHistoryPage"
       />
     </template>

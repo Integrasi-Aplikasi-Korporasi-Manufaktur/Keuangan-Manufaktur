@@ -3,11 +3,12 @@ import { computed } from "vue";
 
 import { PAGE_SIZE } from "../usePager";
 
-const props = defineProps<{ page: number; pages: number; total: number }>();
+const props = defineProps<{ page: number; pages: number; total: number; perPage?: number }>();
+const size = computed(() => props.perPage ?? PAGE_SIZE);
 const emit = defineEmits<{ "update:page": [value: number] }>();
 
-const from = computed(() => (props.total === 0 ? 0 : (props.page - 1) * PAGE_SIZE + 1));
-const to = computed(() => Math.min(props.page * PAGE_SIZE, props.total));
+const from = computed(() => (props.total === 0 ? 0 : (props.page - 1) * size.value + 1));
+const to = computed(() => Math.min(props.page * size.value, props.total));
 </script>
 
 <template>
