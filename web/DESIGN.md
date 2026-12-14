@@ -21,7 +21,7 @@ Kontrak visual untuk `web/`. Sumber keputusan: [ADR 0008](../docs/adr/0008-bahas
 | warning / bg | `#B45309` / `#FEF3E2` | status menunggu |
 | danger / bg | `#B42318` / `#FDECEC` | galat, neraca tidak seimbang |
 
-Logo: `src/assets/img/pjm.webp` (wordmark PJM, latar transparan) dipakai di rail 112px dan halaman login 176px; rail tidak lagi menampilkan mark gear SVG.
+Logo: `src/assets/img/pjm-mark.webp` (mark PJM tanpa teks, dipotong dari `pjm.webp`) dipakai di rail 84px dan halaman login 120px, dengan teks **Panata Jaya Mandiri** dan *Divisi Keuangan* di bawahnya agar terbaca; rail tidak lagi menampilkan mark gear SVG.
 
 Radius: `6px` kontrol kecil, `10px` kartu, `14px` panel besar. Tanpa shadow di elemen diam. Tanpa gradien kecuali scrim foto. Tanpa emoji.
 
