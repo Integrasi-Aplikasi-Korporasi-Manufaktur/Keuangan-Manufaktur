@@ -160,6 +160,17 @@ select:focus {
   color: var(--accent-strong);
 }
 
+.wordmark {
+  display: block;
+  width: 112px;
+  height: auto;
+  flex: none;
+}
+
+.wordmark-login {
+  width: 176px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -1536,6 +1547,10 @@ tbody tr:hover td {
 
   .brandtext span {
     display: none;
+  }
+
+  .wordmark {
+    width: 96px;
   }
 
   .rail {

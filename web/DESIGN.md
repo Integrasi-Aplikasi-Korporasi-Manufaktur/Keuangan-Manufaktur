@@ -15,11 +15,13 @@ Kontrak visual untuk `web/`. Sumber keputusan: [ADR 0008](../docs/adr/0008-bahas
 | primary | `#2563EB` | aksi, tautan, fokus |
 | primary-hover | `#1D4ED8` | hover aksi |
 | accent | `#F97316` | badge jumlah menu Persetujuan, batang umur 31–60; teks navy, jangan teks putih |
-| accent-strong | `#EA580C` | mark gear; 3,56:1 di putih |
+| accent-strong | `#EA580C` | teks aksen lama; 3,56:1 di putih |
 | navy | `#14263B` | label mitra, panel login |
 | success / bg | `#157347` / `#E7F5EC` | neraca seimbang |
 | warning / bg | `#B45309` / `#FEF3E2` | status menunggu |
 | danger / bg | `#B42318` / `#FDECEC` | galat, neraca tidak seimbang |
+
+Logo: `src/assets/img/pjm.webp` (wordmark PJM, latar transparan) dipakai di rail 112px dan halaman login 176px; rail tidak lagi menampilkan mark gear SVG.
 
 Radius: `6px` kontrol kecil, `10px` kartu, `14px` panel besar. Tanpa shadow di elemen diam. Tanpa gradien kecuali scrim foto. Tanpa emoji.
 
@@ -46,7 +48,7 @@ IBM Plex Sans 400/500/600 (self-host, `src/assets/fonts/`). Dipilih karena karak
 ## Gambar dan lisensi
 
 - `src/assets/img/parts.webp` — "Car engine part shows details of throttle body…" oleh Shixart1985, CC BY 2.0, Wikimedia Commons. WebP 1280×853.
-- Kredit dan tautan sumber wajib tampil di footer halaman login. Foto adalah ilustrasi, bukan aset PT Panata Jaya Mandiri.
+- Kredit dan tautan sumber wajib tampil di footer halaman login. Foto adalah ilustrasi, bukan aset PT. Panata Jaya Mandiri.
 - Font IBM Plex Sans: SIL Open Font License 1.1, https://github.com/IBM/plex.
 
 ## Prinsip shadcn yang dipakai tanpa dependency

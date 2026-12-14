@@ -58,17 +58,7 @@ function logout() {
   <div class="shell">
     <aside class="rail">
       <div class="brand">
-        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
-          <circle cx="20" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="2.6" />
-          <circle cx="20" cy="20" r="3" fill="currentColor" />
-          <g stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-            <path d="M20 3v6M20 31v6M3 20h6M31 20h6M8 8l4.2 4.2M27.8 27.8L32 32M32 8l-4.2 4.2M12.2 27.8L8 32" />
-          </g>
-        </svg>
-        <div class="brandtext">
-          <b>Panata Jaya</b>
-          <span>Divisi Keuangan</span>
-        </div>
+        <img class="wordmark" src="../assets/img/pjm.webp" alt="PT. Panata Jaya Mandiri" />
       </div>
 
       <nav aria-label="Bagian dashboard">
@@ -94,7 +84,7 @@ function logout() {
 
     <div class="workspace">
       <header class="topbar">
-        <p class="org">PT Panata Jaya Mandiri · Divisi Keuangan</p>
+        <p class="org">PT. Panata Jaya Mandiri · Divisi Keuangan</p>
         <a class="topline" href="/docs" target="_blank" rel="noreferrer">Dokumentasi API</a>
       </header>
 
