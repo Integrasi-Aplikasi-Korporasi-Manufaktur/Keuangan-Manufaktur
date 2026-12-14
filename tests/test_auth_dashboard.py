@@ -165,8 +165,8 @@ def test_dashboard_shape_and_numbers() -> None:
     assert body["balance_sheet"]["total_liabilities_equity_minor"] == 300000000
     assert body["summary"]["cash_minor"] == 200000000
     assert body["summary"]["receivables_minor"] == 0
-    # Jumlah semua periode: pagu 2026-11 dan pagu demo 2026-12 (migrasi 0022), masing-masing Rp500 juta.
-    assert body["summary"]["budget_remaining_minor"] == 1000000000
+    # Jumlah semua periode: 2026-11, 2026-12, dan 2027 (migrasi 0022 dan 0023), masing-masing Rp500 juta per periode.
+    assert body["summary"]["budget_remaining_minor"] == 7000000000
     # budget_periods disaring per periode; 2026-01 tidak punya pagu, jadi bentuknya dicek tanpa filter.
     assert body["budget_periods"] == []
     all_periods = client.get("/v1/dashboard", headers=bearer("fin-demo")).json()["budget_periods"]
@@ -233,7 +233,9 @@ def test_dashboard_budget_periods_and_reservations() -> None:
     body = client.get("/v1/dashboard", headers=bearer("fin-demo")).json()
     rows = body["budget_periods"]
     assert rows
-    assert {row["period"] for row in rows} == {"2026-11", "2026-12"}
+    assert {row["period"] for row in rows} == {"2026-11", "2026-12"} | {
+        f"2027-{month:02d}" for month in range(1, 13)
+    }
     for row in rows:
         assert row["remaining_minor"] == row["total_minor"] - row["committed_minor"]
 
