@@ -31,6 +31,7 @@ const dashboard = {
         bill_no: "INV-SUP-001",
         po_code: "PO-001",
         bill_date: "2026-11-10",
+        age_days: 20,
         payable_minor: 800_000,
         paid_minor: 0,
         outstanding_minor: 800_000,
@@ -53,6 +54,32 @@ const dashboard = {
     pending_minor: 500_000,
   },
   budgets: { "WH-01": 300_000_000 },
+  budget_periods: [
+    {
+      cost_center: "WH-01",
+      period: "2026-11",
+      total_minor: 300_000_000,
+      committed_minor: 10_000_000,
+      released_minor: 0,
+      remaining_minor: 290_000_000,
+    },
+  ],
+  budget_reservations: [
+    {
+      external_ref: "MR-HRM",
+      kind: "SALARY",
+      cost_center: "WH-01",
+      period: "2026-11",
+      amount_minor: 10_000_000,
+      status: "APPROVED",
+      released_at: null,
+      created_at: "2026-11-02T00:00:00+00:00",
+    },
+  ],
+  advances: { outstanding_minor: 0, items: [] },
+  credit_notes: { total_minor: 0, items: [] },
+  vendor_debit_notes: { total_minor: 0, items: [] },
+  production: { costs_minor: 0, orders: [], consumption_minor: 0, consumptions: [] },
   payroll: {
     accruals: [
       {
@@ -62,6 +89,11 @@ const dashboard = {
         paid_minor: 0,
         status: "POSTED",
         payment_status: "UNPAID",
+        gross_minor: 20_000_000,
+        pph21_minor: 1_000_000,
+        bpjs_minor: 1_000_000,
+        paid_pph21_minor: 0,
+        paid_bpjs_minor: 0,
       },
     ],
     outstanding_minor: 18_000_000,
@@ -118,6 +150,12 @@ const emptyDashboard = {
   payables: { outstanding_minor: 0, bills: [] },
   payments: { pending: [], pending_count: 0, pending_minor: 0 },
   budgets: {},
+  budget_periods: [],
+  budget_reservations: [],
+  advances: { outstanding_minor: 0, items: [] },
+  credit_notes: { total_minor: 0, items: [] },
+  vendor_debit_notes: { total_minor: 0, items: [] },
+  production: { costs_minor: 0, orders: [], consumption_minor: 0, consumptions: [] },
   payroll: { accruals: [], outstanding_minor: 0 },
   journal: [],
   audit: [],
@@ -342,11 +380,15 @@ test("piutang, utang, pembayaran, anggaran, dan payroll merender data API", asyn
   await expect(page.locator("#utang-title + .panel-sub").getByRole("link", { name: "Pembayaran" })).toBeVisible();
 
   await go(page, "Anggaran & payroll");
-  await expect(page.getByRole("heading", { level: 2, name: "Anggaran per cost center" })).toBeVisible();
-  await expect(page.getByText("WH-01")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Anggaran per cost center dan periode" })).toBeVisible();
+  await expect(page.getByText("WH-01").first()).toBeVisible();
+  await expect(page.getByText("Periode 2026-11").first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Reservasi anggaran" })).toBeVisible();
+  await expect(page.getByText("MR-HRM")).toBeVisible();
+  await expect(page.getByText("Gaji HRM · WH-01")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Payroll" })).toBeVisible();
   await expect(page.getByText("PAY-2026-11")).toBeVisible();
-  await expect(page.getByText("Belum dibayar").first()).toBeVisible();
+  await expect(page.getByText("PPh 21 + BPJS")).toBeVisible();
 });
 
 test("neraca tidak seimbang menampilkan selisih", async ({ page }) => {

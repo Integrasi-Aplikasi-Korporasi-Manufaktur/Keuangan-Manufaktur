@@ -175,6 +175,65 @@ def report(period: str | None = None) -> dict[str, int]:
     return {row.cost_center: int(row.remaining) for row in rows}
 
 
+def detail(period: str | None = None) -> dict[str, object]:
+    """Budget per (cost_center, period) and the reservations that bind it."""
+    params: dict[str, object] = {}
+    budget_filter = ""
+    reservation_filter = ""
+    if period is not None:
+        budget_filter = " WHERE b.period = :period"
+        reservation_filter = " WHERE period = :period"
+        params["period"] = period
+    with engine.connect() as connection:
+        budget_rows = connection.execute(
+            text(
+                "SELECT b.cost_center, b.period, b.total_minor,"
+                " COALESCE(SUM(r.amount_minor) FILTER (WHERE r.released_at IS NULL), 0) AS committed,"
+                " COALESCE(SUM(r.amount_minor) FILTER (WHERE r.released_at IS NOT NULL), 0) AS released"
+                f" FROM budgets b LEFT JOIN budget_reservations r"
+                " ON r.cost_center = b.cost_center AND r.period = b.period"
+                f"{budget_filter}"
+                " GROUP BY b.cost_center, b.period ORDER BY b.period DESC, b.cost_center"
+            ),
+            params,
+        ).all()
+        reservation_rows = connection.execute(
+            text(
+                "SELECT external_ref, kind, cost_center, period, amount_minor, status,"
+                " released_at, created_at FROM budget_reservations"
+                f"{reservation_filter}"
+                " ORDER BY (released_at IS NULL) DESC, created_at DESC"
+            ),
+            params,
+        ).all()
+    return {
+        "periods": [
+            {
+                "cost_center": row.cost_center,
+                "period": row.period,
+                "total_minor": int(row.total_minor),
+                "committed_minor": int(row.committed),
+                "released_minor": int(row.released),
+                "remaining_minor": int(row.total_minor) - int(row.committed),
+            }
+            for row in budget_rows
+        ],
+        "reservations": [
+            {
+                "external_ref": row.external_ref,
+                "kind": row.kind,
+                "cost_center": row.cost_center,
+                "period": row.period,
+                "amount_minor": int(row.amount_minor),
+                "status": row.status,
+                "released_at": row.released_at.isoformat() if row.released_at else None,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in reservation_rows
+        ],
+    }
+
+
 def post_reservation(
     *,
     payload: dict,

@@ -146,6 +146,12 @@ def test_dashboard_shape_and_numbers() -> None:
         "payables",
         "payments",
         "budgets",
+        "budget_periods",
+        "budget_reservations",
+        "advances",
+        "credit_notes",
+        "vendor_debit_notes",
+        "production",
         "payroll",
         "journal",
         "audit",
@@ -160,6 +166,20 @@ def test_dashboard_shape_and_numbers() -> None:
     assert body["summary"]["cash_minor"] == 200000000
     assert body["summary"]["receivables_minor"] == 0
     assert body["summary"]["budget_remaining_minor"] == 500000000
+    assert body["budget_periods"], "budget per periode harus terisi"
+    assert set(body["budget_periods"][0]) == {
+        "cost_center",
+        "period",
+        "total_minor",
+        "committed_minor",
+        "released_minor",
+        "remaining_minor",
+    }
+    for row in body["budget_periods"]:
+        assert row["remaining_minor"] == row["total_minor"] - row["committed_minor"]
+    assert body["advances"]["outstanding_minor"] == sum(
+        item["remaining_minor"] for item in body["advances"]["items"]
+    )
     assert body["receivables"]["buckets_minor"] == {
         "0-30": 0,
         "31-60": 0,
@@ -203,3 +223,19 @@ def test_database_down_is_503_not_500(monkeypatch) -> None:
     assert token.status_code == 503, token.text
     assert token.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
     assert client.get("/healthz").status_code == 503
+
+
+def test_dashboard_budget_periods_and_reservations() -> None:
+    body = client.get("/v1/dashboard", headers=bearer("fin-demo")).json()
+    rows = body["budget_periods"]
+    assert rows
+    assert {row["period"] for row in rows} == {"2026-11", "2026-12"}
+    for row in rows:
+        assert row["remaining_minor"] == row["total_minor"] - row["committed_minor"]
+
+    filtered = client.get(
+        "/v1/dashboard", headers=bearer("fin-demo"), params={"period": "2026-12"}
+    ).json()
+    assert filtered["budget_periods"]
+    assert {row["period"] for row in filtered["budget_periods"]} == {"2026-12"}
+    assert all(row["period"] == "2026-12" for row in filtered["budget_reservations"])

@@ -15,6 +15,23 @@ const imbalance = computed(() => {
   return Math.abs(sheet.total_assets_minor - sheet.total_liabilities_equity_minor);
 });
 
+const budgetRows = computed(() =>
+  (data.value?.budget_periods ?? []).filter((row) => row.period === data.value?.period),
+);
+const budgetRemaining = computed(() =>
+  budgetRows.value.reduce((sum, row) => sum + row.remaining_minor, 0),
+);
+
+const taxOutstanding = computed(() =>
+  (data.value?.payroll.accruals ?? []).reduce(
+    (sum, row) =>
+      sum +
+      (row.pph21_minor - row.paid_pph21_minor) +
+      (row.bpjs_minor - row.paid_bpjs_minor),
+    0,
+  ),
+);
+
 const agedReceivables = computed(() => {
   const buckets = data.value?.receivables.buckets_minor ?? {};
   return (buckets["31-60"] ?? 0) + (buckets["61-90"] ?? 0) + (buckets[">90"] ?? 0);
@@ -39,8 +56,8 @@ const kpis = computed(() => {
     },
     {
       label: "Anggaran tersisa",
-      value: d.summary.budget_remaining_minor,
-      note: `${Object.keys(d.budgets).length} cost center`,
+      value: budgetRemaining.value,
+      note: `${budgetRows.value.length} cost center · periode ${d.period}`,
       to: "/anggaran",
     },
   ];
@@ -74,6 +91,9 @@ const actions = computed<Action[]>(() => {
   }
   if (d.payroll.outstanding_minor > 0) {
     list.push({ text: "Payroll sudah diposting, belum dibayar", amount: d.payroll.outstanding_minor, to: "/anggaran", tone: "warning" });
+  }
+  if (taxOutstanding.value > 0) {
+    list.push({ text: "PPh 21 dan BPJS payroll belum disetor", amount: taxOutstanding.value, to: "/pembayaran", tone: "warning" });
   }
   if (d.payables.outstanding_minor > 0) {
     list.push({ text: "Tagihan vendor belum lunas", amount: d.payables.outstanding_minor, to: "/utang", tone: "warning" });
@@ -146,6 +166,77 @@ const actions = computed<Action[]>(() => {
           <span class="muted small">Periode buku</span>
           <StatusBadge :code="data.summary.period_status" />
         </div>
+      </section>
+    </div>
+
+    <div class="grid-3">
+      <section class="card" aria-labelledby="dp-title">
+        <header class="card-head">
+          <h2 id="dp-title">DP pelanggan</h2>
+          <span class="count">{{ data.advances.items.length }} terbuka</span>
+        </header>
+        <p class="mini-total">Rp {{ format(data.advances.outstanding_minor) }}</p>
+        <p v-if="data.advances.items.length === 0" class="empty-inline">Tidak ada DP yang belum terpakai.</p>
+        <ul v-else class="mini-list">
+          <li v-for="row in data.advances.items.slice(0, 3)" :key="row.sales_order_id">
+            <span class="strong">{{ row.sales_order_id }}</span>
+            <span class="muted">{{ row.customer_id }}</span>
+            <span class="num">{{ format(row.remaining_minor) }}</span>
+          </li>
+        </ul>
+        <p v-if="data.advances.items.length > 3" class="hint">
+          {{ data.advances.items.length - 3 }} DP lain ada di halaman piutang.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="nota-title">
+        <header class="card-head">
+          <h2 id="nota-title">Nota kredit dan debit</h2>
+          <span class="count">{{ data.credit_notes.items.length + data.vendor_debit_notes.items.length }} nota</span>
+        </header>
+        <dl class="pairs">
+          <div>
+            <dt>Credit note pelanggan</dt>
+            <dd>Rp {{ format(data.credit_notes.total_minor) }}</dd>
+          </div>
+          <div>
+            <dt>Debit note vendor</dt>
+            <dd>Rp {{ format(data.vendor_debit_notes.total_minor) }}</dd>
+          </div>
+        </dl>
+        <p v-if="data.vendor_debit_notes.items.length === 0" class="empty-inline">Belum ada debit note vendor.</p>
+        <ul v-else class="mini-list">
+          <li v-for="row in data.vendor_debit_notes.items.slice(0, 2)" :key="row.debit_note_no">
+            <span class="strong">{{ row.debit_note_no }}</span>
+            <span class="muted">{{ row.complaint_id }}</span>
+            <span class="num">{{ format(row.amount_minor) }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="hpp-title">
+        <header class="card-head">
+          <h2 id="hpp-title">HPP produksi</h2>
+          <span class="count">{{ data.production.orders.length }} order</span>
+        </header>
+        <dl class="pairs">
+          <div>
+            <dt>Biaya produksi tercatat</dt>
+            <dd>Rp {{ format(data.production.costs_minor) }}</dd>
+          </div>
+          <div>
+            <dt>Konsumsi bahan konsinyasi</dt>
+            <dd>Rp {{ format(data.production.consumption_minor) }}</dd>
+          </div>
+        </dl>
+        <p v-if="data.production.orders.length === 0" class="empty-inline">Belum ada biaya produksi tercatat.</p>
+        <ul v-else class="mini-list">
+          <li v-for="row in data.production.orders.slice(0, 3)" :key="row.order_code">
+            <span class="strong">{{ row.order_code }}</span>
+            <span class="muted">{{ row.recorded_on }}</span>
+            <span class="num">{{ format(row.amount_minor) }}</span>
+          </li>
+        </ul>
       </section>
     </div>
 
