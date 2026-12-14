@@ -128,7 +128,7 @@ const NAV = [
   "Persetujuan",
   "Piutang",
   "Pembayaran",
-  "Utang & pembayaran",
+  "Utang vendor",
   "Anggaran & payroll",
   "Jurnal & audit",
   "Integrasi",
@@ -226,9 +226,8 @@ test("kondisi kosong menampilkan pesan per halaman", async ({ page }) => {
   await go(page, "Piutang");
   await expect(page.getByText(/Belum ada piutang per tanggal ini/)).toBeVisible();
 
-  await go(page, "Utang & pembayaran");
+  await go(page, "Utang vendor");
   await expect(page.getByText(/Belum ada utang vendor/)).toBeVisible();
-  await expect(page.getByText("Tidak ada pembayaran menunggu persetujuan.")).toBeVisible();
 
   await go(page, "Ringkasan");
   await expect(page.getByText(/Tidak ada yang perlu ditindaklanjuti/)).toBeVisible();
@@ -335,14 +334,12 @@ test("piutang, utang, pembayaran, anggaran, dan payroll merender data API", asyn
   await expect(page.getByText("CUST-001")).toBeVisible();
   await expect(page.getByText("1.500.000").first()).toBeVisible();
 
-  await go(page, "Utang & pembayaran");
+  await go(page, "Utang vendor");
   await expect(page.getByRole("heading", { level: 2, name: "Tagihan vendor" })).toBeVisible();
   await expect(page.getByText("INV-SUP-001")).toBeVisible();
   await expect(page.getByText("PO-001")).toBeVisible();
   await expect(page.getByText("Cocok 3 arah")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Pembayaran menunggu persetujuan" })).toBeVisible();
-  await expect(page.getByText("#1")).toBeVisible();
-  await expect(page.getByText("Penerimaan invoice")).toBeVisible();
+  await expect(page.locator("#utang-title + .panel-sub").getByRole("link", { name: "Pembayaran" })).toBeVisible();
 
   await go(page, "Anggaran & payroll");
   await expect(page.getByRole("heading", { level: 2, name: "Anggaran per cost center" })).toBeVisible();
