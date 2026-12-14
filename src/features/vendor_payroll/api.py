@@ -34,6 +34,8 @@ class Item(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item_code: str = Field(min_length=1)
+    # Opsional: nama bahan dari master SCM, hanya untuk tampilan rincian di Persetujuan.
+    item_name: str | None = Field(default=None, max_length=200)
     qty: int = Field(gt=0)
     unit_price_minor: int = Field(ge=0)
 
@@ -84,6 +86,7 @@ class MaterialConsumptionRequest(IdrRequest):
     po_code: str = Field(min_length=1)
     gr_code: str = Field(min_length=1)
     item_code: str = Field(min_length=1)
+    item_name: str | None = Field(default=None, max_length=200)
     qty: int = Field(gt=0)
     unit_price_minor: int = Field(ge=0)
     consumption_date: date
@@ -108,7 +111,8 @@ class VendorDebitNoteRequest(IdrRequest):
 
 
 def _payload(body: BaseModel) -> tuple[dict, str]:
-    values = body.model_dump(mode="json")
+    # exclude_none: item_name opsional; payload lama tanpa nama tetap sama persis (hash idempotensi tidak berubah).
+    values = body.model_dump(mode="json", exclude_none=True)
     return values, json.dumps(values, sort_keys=True, separators=(",", ":"))
 
 
