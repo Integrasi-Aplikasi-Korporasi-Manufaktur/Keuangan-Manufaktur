@@ -27,7 +27,6 @@ HRM = os.getenv("HRM_URL", "http://127.0.0.1:5000").rstrip("/")
 FIN = os.getenv("FINANCE_URL", "http://127.0.0.1:8000").rstrip("/")
 
 SCM_KEY = os.getenv("E2E_SCM_KEY", "e2e-crm-key")  # CRM -> SCM (Bearer)
-CHECKER_KEY = os.getenv("CHECKER_API_KEY", "")  # API key checker Keuangan (internal:write, beda dari maker)
 PERIOD = os.getenv("E2E_PERIOD") or date.today().strftime("%Y-%m")
 
 passed = 0
@@ -42,7 +41,7 @@ def ok(name: str, condition: bool, extra: object = "") -> None:
 
 
 def token(client_id: str, secret: str = "demo") -> dict:
-    r = requests.post(f"{FIN}/oauth/token", json={"client_id": client_id, "client_secret": secret}, timeout=15)
+    r = requests.post(f"{FIN}/oauth/token", json={"client_id": client_id, "client_secret": secret, "grant_type": "client_credentials"}, timeout=15)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -158,9 +157,6 @@ def main() -> None:
     ok("Keuangan callback debit note tercatat di SCM", re.search(r"VDN-\d+", page) is not None, page[:200])
 
     # 4. Keuangan: pembayaran sisa piutang maker-checker -> callback CRM COMPLETED
-    if not CHECKER_KEY:
-        raise SystemExit("CHECKER_API_KEY kosong: buat API key checker (internal:write) "
-                         "via scripts/manage_api_key.py di Keuangan, lalu export ke env.")
     body = requests.get(f"{CRM}/v1/sales-orders/{oid}", timeout=15).json()
     total_minor = int(body.get("outstanding_amount") or body["invoice_total"])
     r = requests.post(f"{FIN}/v1/payments", headers={**fin_demo, "Idempotency-Key": f"payment:INVOICE:{invoice_no}:1"},
@@ -168,8 +164,9 @@ def main() -> None:
                             "paid_on": date.today().isoformat(), "amount_minor": total_minor}, timeout=15)
     ok("Keuangan buat pembayaran (maker)", r.status_code == 201, r.text)
     payment_id = r.json().get("payment_id") or r.json().get("id")
+    checker = token("fin-checker")
     r = requests.post(f"{FIN}/v1/payments/{payment_id}/approve",
-                      headers={"X-API-Key": CHECKER_KEY, "Idempotency-Key": f"payment-approve:{payment_id}"},
+                      headers={**checker, "Idempotency-Key": f"payment-approve:{payment_id}"},
                       timeout=15)
     ok("Keuangan approve pembayaran (checker)", r.status_code == 200, r.text)
     for _ in range(10):
@@ -180,7 +177,7 @@ def main() -> None:
     ok("CRM SO COMPLETED setelah invoice lunas", body["status"] == "COMPLETED", body)
 
     # 5. Manpower SCM -> HRM, lalu sinkron status
-    r = requests.post(f"{HRM}/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}, timeout=15)
+    r = requests.post(f"{HRM}/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm", "grant_type": "client_credentials"}, timeout=15)
     hrm_token = {"Authorization": f"Bearer {r.json()['access_token']}"}
     r = web.post(f"{SCM}/workforce/manpower", timeout=30, data={
         "department_code": "PRD", "position_title": "Operator Filter E2E",

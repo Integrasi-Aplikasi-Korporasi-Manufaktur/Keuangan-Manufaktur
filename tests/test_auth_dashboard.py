@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -16,14 +14,14 @@ DIVISIONS = ["crm-kel7", "scm-kel8", "hrm-kel12", "fin-demo"]
 
 
 def bearer(client_id: str, secret: str = "demo") -> dict[str, str]:
-    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": secret})
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": secret, "grant_type": "client_credentials"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 @pytest.mark.parametrize("client_id", DIVISIONS)
 def test_each_division_gets_scoped_token(client_id: str) -> None:
-    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo", "grant_type": "client_credentials"})
     assert response.status_code == 200
     body = response.json()
     assert body["token_type"] == "Bearer"
@@ -32,8 +30,8 @@ def test_each_division_gets_scoped_token(client_id: str) -> None:
 
 
 def test_wrong_secret_and_unknown_client_are_401() -> None:
-    wrong = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "salah"})
-    unknown = client.post("/oauth/token", json={"client_id": "tidak-ada", "client_secret": "demo"})
+    wrong = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "salah", "grant_type": "client_credentials"})
+    unknown = client.post("/oauth/token", json={"client_id": "tidak-ada", "client_secret": "demo", "grant_type": "client_credentials"})
     assert wrong.status_code == 401
     assert unknown.status_code == 401
     assert wrong.json()["error"]["code"] == "UNAUTHORIZED"
@@ -45,21 +43,11 @@ def test_dashboard_requires_token() -> None:
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
 
 
-def test_api_key_authenticates_and_checks_scope() -> None:
-    key = "kunci-keuangan-demo"
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "INSERT INTO api_keys (name, key_hash, scopes)"
-                " VALUES ('keuangan', :hash, 'dashboard:read')"
-            ),
-            {"hash": hashlib.sha256(key.encode()).hexdigest()},
-        )
-
-    response = client.get("/v1/dashboard", headers={"X-API-Key": key})
-    forbidden = client.post(
+def test_api_key_header_is_rejected() -> None:
+    response = client.get("/v1/dashboard", headers={"X-API-Key": "kunci-keuangan-demo"})
+    rejected = client.post(
         "/v1/invoices",
-        headers={"X-API-Key": key, "Idempotency-Key": "invoice:API-KEY"},
+        headers={"X-API-Key": "kunci-keuangan-demo", "Idempotency-Key": "invoice:API-KEY"},
         json={
             "sales_order_id": "SO-API-KEY",
             "customer_id": "CUST-01",
@@ -68,10 +56,31 @@ def test_api_key_authenticates_and_checks_scope() -> None:
             "items": [{"description": "Bracket", "quantity": 1, "unit_price_minor": 1}],
         },
     )
+    invalid_bearer = client.get(
+        "/v1/dashboard",
+        headers={"Authorization": "Bearer tidak-valid", "X-API-Key": "kunci-keuangan-demo"},
+    )
 
-    assert response.status_code == 200
-    assert forbidden.status_code == 403
-    assert forbidden.json()["error"]["code"] == "FORBIDDEN"
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+    assert rejected.status_code == 401
+    assert invalid_bearer.status_code == 401
+
+
+def test_token_requires_client_credentials_grant() -> None:
+    missing = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "demo"})
+    empty = client.post(
+        "/oauth/token",
+        json={"client_id": "fin-demo", "client_secret": "demo", "grant_type": ""},
+    )
+    wrong = client.post(
+        "/oauth/token",
+        json={"client_id": "fin-demo", "client_secret": "demo", "grant_type": "password"},
+    )
+
+    assert missing.status_code == 400
+    assert empty.status_code == 400
+    assert wrong.status_code == 400
 
 
 def test_unknown_api_key_is_401() -> None:
@@ -190,7 +199,7 @@ def test_database_down_is_503_not_500(monkeypatch) -> None:
     dashboard = client.get("/v1/dashboard", headers=headers)
     assert dashboard.status_code == 503, dashboard.text
     assert dashboard.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
-    token = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "demo"})
+    token = client.post("/oauth/token", json={"client_id": "fin-demo", "client_secret": "demo", "grant_type": "client_credentials"})
     assert token.status_code == 503, token.text
     assert token.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
     assert client.get("/healthz").status_code == 503

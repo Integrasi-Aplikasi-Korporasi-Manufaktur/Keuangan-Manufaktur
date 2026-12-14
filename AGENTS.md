@@ -45,7 +45,7 @@ Perusahaan yang dipakai: **PT Panata Jaya Mandiri** (komponen otomotif, anak usa
 - Uang selalu `integer` dalam satuan minor (rupiah tanpa desimal → `amount_minor`) plus field `currency` (`IDR`). Jangan pakai float untuk uang.
 - Waktu ISO-8601 UTC. Header `X-Request-ID` diteruskan ke modul lain dan dicatat di audit log.
 - Error selalu satu bentuk: `{"error": {"code": "...", "message": "...", "request_id": "..."}}`. `400` payload salah, `401`/`403` auth, `404` entitas tidak ada, `409` konflik/idempotensi, `422` aturan bisnis gagal.
-- Auth antar-modul: `Authorization: Bearer <token>` atau `X-API-Key`; kredensial demo, jangan bikin klaim siap produksi. API key disimpan sebagai hash di `api_keys`, dibuat dengan `scripts/manage_api_key.py`, dan memakai scope yang sama dengan token.
+- Auth antar-modul: hanya `Authorization: Bearer <token>` dari `POST /oauth/token` (`grant_type=client_credentials`); kredensial demo, jangan bikin klaim siap produksi.
 - Semua perubahan saldo/status uang masuk **audit log append-only** (who, what, before, after, request id). Audit log tidak boleh menyimpan token.
 - Kepemilikan data dan urutan persistensi ada di ADR `0007`: milik Keuangan, cermin mitra, turunan. Laporan turunan tidak disimpan.
 
@@ -77,7 +77,7 @@ Aplikasi berjalan sebagai satu runtime: PostgreSQL 18 + FastAPI (SQLAlchemy 2.0,
 - PostgreSQL 18 via Docker Compose; data di volume `pgdata`. Port database tidak dipublish pada `compose.yaml`; overlay `compose.host.yaml` hanya membuka loopback untuk backend host.
 - FastAPI + SQLAlchemy 2.0 + Alembic. Skema hanya lewat `migrations/versions/`; tidak ada `shared/migrate.py` atau migrasi `.up.sql`/`.down.sql`.
 - Vue 3 + Vite + TypeScript di `web/`; `web/dist/` disajikan FastAPI, tanpa CORS.
-- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint. Klien demo: `crm-kel7`, `scm-kel8`, `hrm-kel12`, `fin-demo`, `fin-checker`; secret `demo`; semua punya `dashboard:read`, masing-masing ditambah `ar:write`/`ap:write`/`payroll:write`, dan `fin-demo`/`fin-checker` memegang `internal:write`. API key masuk memakai hash SHA-256 di `api_keys` dengan scope yang sama.
+- Token opaque per divisi, hash di `api_clients`, scope per kelompok endpoint. Klien demo: `crm-kel7`, `scm-kel8`, `hrm-kel12`, `fin-demo`, `fin-checker`; secret `demo`; semua punya `dashboard:read`, masing-masing ditambah `ar:write`/`ap:write`/`payroll:write`, dan `fin-demo`/`fin-checker` memegang `internal:write`. 
 - Kontrak tetap `../proposal-divisi/API-CONTRACT.md`; OpenAPI FastAPI dijaga `tests/test_openapi_contract.py`.
 - Demo LAN dan callback base dari environment; runbook di `docs/deploy-lan.md`. Tunnel internet di luar scope.
 
@@ -102,12 +102,12 @@ Kontrak mitra yang sudah dibaca dari kode, bukan hanya proposal:
 
 - CRM `app/services/finance_client.py` memanggil `POST /v1/discounts/calculate` bila `FINANCE_DISCOUNT_PATH` diisi. Body: `customer_id`, `customer_type`, `items[{product_id, quantity, unit_price_minor}]`. Balasan: `items[{product_id, discount_percent}]`, persen bulat 0-100. Endpoint ini sudah ada di Keuangan.
 - CRM menghitung DP 30% dari total sebelum PPN untuk pelanggan baru atau pesanan di atas Rp50.000.000, lalu memanggil `POST /v1/customer-advances`. Keuangan memotong DP otomatis saat invoice, atau langsung saat DP datang setelah invoice masih terbuka.
-- Callback CRM `POST /api/v1/external/invoices/{invoice_no}/payment-callback` membawa `sales_order_id`, `status`, `paid_minor`, `outstanding_minor`. Keuangan mengirim `X-API-Key` dari `CRM_API_KEY`; key demo ada di `.env.example`, key asli diisi di `.env`. Saat invoice mencapai `PAID`, Keuangan juga mengantrekan `PATCH /sales-orders/{sales_order_id}/status` dengan body `{"status":"COMPLETED"}` dan key `sales-order-status:{sales_order_id}`; `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` agar CRM mengenalinya sebagai modul `FINANCE`.
+- Callback CRM `POST /api/v1/external/invoices/{invoice_no}/payment-callback` membawa `sales_order_id`, `status`, `paid_minor`, `outstanding_minor`. Keuangan mengirim Bearer token OAuth client `keuangan` (secret dari `CRM_CLIENT_SECRET`); client_id/secret demo di `.env.example` hanya placeholder, nilai asli diisi di `.env`. Saat invoice mencapai `PAID`, Keuangan juga mengantrekan `PATCH /sales-orders/{sales_order_id}/status` dengan body `{"status":"COMPLETED"}` dan key `sales-order-status:{sales_order_id}`; Client OAuth `keuangan` di CRM membuat CRM mengenalinya sebagai modul `FINANCE`.
 - HRM `POST /v1/budget-reservations` mengirim field tambahan (`request_code`, `department_code`, `amount_minor`, `requester_system`, `position_title`, `reason`). Model Keuangan menerima field itu dan memvalidasi `request_code` serta `amount_minor`.
 - HRM `POST /v1/payroll-accruals` mengirim `run_id`, `batch_code`, `total_gross_minor`, `total_deductions_minor`, `total_net_minor`, dan baris per karyawan. Keuangan menerima payload lama dan payload HRM; baris HRM diagregasi per cost center, jurnal memakai gross, dan PPh 21/BPJS menjadi utang sampai diremitansi lewat payment maker-checker.
 - HRM memanggil `GET /v1/budgets/{cost_center}/remaining?period=YYYY-MM`; Keuangan memakai anggaran per `(cost_center, period)`. HRM membaca `payment_status` dari `GET /v1/payroll-accruals/{run_id}`; field itu sudah ada.
 - Callback Keuangan ke HRM memakai Bearer OAuth client `kel2_keuangan`; payload memuat `payment_status`, `finance_ref`, `amount_minor`, `currency`, dan `note`.
-- SCM belum punya repo. Path dan payload SCM di `API-CONTRACT.md` masih proposal, bukan kode yang bisa diverifikasi. Callback SCM memakai Bearer dari `SCM_API_KEY` bila diisi.
+- SCM belum punya repo. Path dan payload SCM di `API-CONTRACT.md` masih proposal, bukan kode yang bisa diverifikasi. Callback SCM memakai Bearer token OAuth client `keuangan` (`SCM_CLIENT_SECRET`).
 
 ### Struktur proyek
 

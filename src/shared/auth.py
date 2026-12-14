@@ -85,21 +85,7 @@ def _client(request: Request) -> Client:
             raise ApiError(401, "UNAUTHORIZED", "Token tidak dikenal atau kedaluwarsa")
         return Client(row.client_id, frozenset(row.scopes.split(",")))
 
-    api_key = request.headers.get("X-API-Key")
-    if api_key:
-        with engine.connect() as connection:
-            row = connection.execute(
-                text(
-                    "SELECT name, scopes FROM api_keys"
-                    " WHERE key_hash = :hash AND active"
-                ),
-                {"hash": _token_hash(api_key)},
-            ).first()
-        if row is None:
-            raise ApiError(401, "UNAUTHORIZED", "API key tidak dikenal atau nonaktif")
-        return Client(f"api-key:{row.name}", frozenset(row.scopes.split(",")))
-
-    raise ApiError(401, "UNAUTHORIZED", "Bearer token atau X-API-Key diperlukan")
+    raise ApiError(401, "UNAUTHORIZED", "Bearer token diperlukan")
 
 
 def require_scope(scope: str):

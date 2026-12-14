@@ -27,6 +27,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/oauth/token":
+            payload = json.dumps({"access_token": "crm-token", "expires_in": 3600}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         self.server.requests.append({"method": self.command, "path": self.path, "body": body})
         self.send_response(200)
         self.send_header("Content-Length", "0")
@@ -46,13 +54,15 @@ def crm(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setenv("CRM_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("CRM_CLIENT_ID", "keuangan")
+    monkeypatch.setenv("CRM_CLIENT_SECRET", "rahasia-crm")
     yield server
     server.shutdown()
     server.server_close()
 
 
 def bearer(client_id: str) -> dict[str, str]:
-    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo", "grant_type": "client_credentials"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
@@ -263,7 +273,6 @@ def test_budget_reservation_is_gated(monkeypatch) -> None:
     approval_id = response.json()["approval_id"]
     assert scalar("SELECT count(*) FROM budget_reservations WHERE external_ref = 'MR-APR-1'") == 0
 
-    monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "1")
     approved = client.post(f"/v1/approvals/{approval_id}/approve", headers=bearer("fin-demo"))
     assert approved.status_code == 200, approved.text
     assert approved.json()["result"]["kind"] == "SALARY"
@@ -275,7 +284,6 @@ def test_gated_production_cost_records_without_journal(monkeypatch) -> None:
     # kontrak tidak menjanjikan jurnal. Approval hanya mencatat biaya produksi;
     # jurnal HPP lahir dari konsumsi material.
     monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "PRODUCTION_COST")
-    monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "1")
     response = client.post(
         "/v1/production-costs",
         json={

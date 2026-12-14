@@ -41,7 +41,7 @@ HRM_BASE_URL=http://192.168.1.23:5000
 
 Alamat ini harus dapat dijangkau dari container `api`. Di Docker Desktop, `127.0.0.1` di dalam container menunjuk container itu sendiri, bukan Windows. Gunakan IP LAN mesin divisi lain, dan pastikan firewall perangkat tersebut mengizinkan port yang dipakai.
 
-`CRM_API_KEY` dipakai untuk payment-callback dan `PATCH /sales-orders/{id}/status`. Nilainya harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM supaya PATCH diterima sebagai modul `FINANCE`; key yang tidak dikenali CRM menghasilkan `401` dan antrean me-retry. `SCM_API_KEY` dikirim sebagai Bearer; HRM memakai OAuth client `kel2_keuangan` di atas.
+Callback ke CRM, SCM, dan HRM memakai token OAuth client_credentials (`keuangan` untuk CRM/SCM, `kel2_keuangan` untuk HRM); token yang tidak dikenali mitra menghasilkan `401` dan antrean me-retry.
 
 Uji health check dari perangkat kedua:
 

@@ -9,9 +9,16 @@ from features.integration import service
 
 def test_crm_sections_isolated(monkeypatch):
     monkeypatch.setenv("CRM_BASE_URL", "https://crm.example")
-    monkeypatch.setenv("CRM_API_KEY", "kunci")
+    monkeypatch.setenv("CRM_CLIENT_ID", "keuangan")
+    monkeypatch.setenv("CRM_CLIENT_SECRET", "rahasia")
+    monkeypatch.delenv("CRM_API_KEY", raising=False)
 
     def fake_request(method, url, *, headers=None, json=None):
+        if url.endswith("/oauth/token"):
+            assert json["grant_type"] == "client_credentials"
+            assert json["client_id"] == "keuangan"
+            return httpx.Response(200, json={"access_token": "tok-crm", "expires_in": 3600})
+        assert headers == {"Authorization": "Bearer tok-crm"}
         if url.endswith("/v1/customers"):
             return httpx.Response(200, json=[{"code": "CUST-001"}])
         if url.endswith("/v1/sales-orders"):
@@ -67,10 +74,16 @@ def test_hrm_lists_read_items_wrapper(monkeypatch):
 
 def test_scm_products_and_mirror(monkeypatch):
     monkeypatch.setenv("SCM_BASE_URL", "https://scm.example")
-    monkeypatch.setenv("SCM_API_KEY", "kunci-scm")
+    monkeypatch.setenv("SCM_CLIENT_ID", "keuangan")
+    monkeypatch.setenv("SCM_CLIENT_SECRET", "rahasia-scm")
+    monkeypatch.delenv("SCM_API_KEY", raising=False)
 
     def fake_request(method, url, *, headers=None, json=None):
-        assert headers == {"X-API-Key": "kunci-scm"}
+        if url.endswith("/oauth/token"):
+            assert json["grant_type"] == "client_credentials"
+            assert json["client_id"] == "keuangan"
+            return httpx.Response(200, json={"access_token": "tok-scm", "expires_in": 3600})
+        assert headers == {"Authorization": "Bearer tok-scm"}
         return httpx.Response(200, json={"data": [{"product_id": "AIR-001"}]})
 
     monkeypatch.setattr(service, "_request", fake_request)
