@@ -128,7 +128,7 @@ const PARTNERS: Partner[] = [
           { key: "po_code", label: "PO", nowrap: true },
           { key: "supplier_code", label: "Pemasok", nowrap: true },
           { key: "total_minor", label: "Total", money: true },
-          { key: "created_at", label: "Diterima", nowrap: true },
+          { key: "created_at", label: "Diterima", nowrap: true, datetime: true },
         ],
       },
       {
@@ -139,7 +139,7 @@ const PARTNERS: Partner[] = [
           { key: "gr_code", label: "Goods receipt", nowrap: true },
           { key: "po_code", label: "PO", nowrap: true },
           { key: "ownership", label: "Kepemilikan", nowrap: true },
-          { key: "created_at", label: "Diterima", nowrap: true },
+          { key: "created_at", label: "Diterima", nowrap: true, datetime: true },
         ],
       },
       {
@@ -147,8 +147,8 @@ const PARTNERS: Partner[] = [
         title: "Tagihan vendor",
         origin: "cermin",
         columns: [
-          { key: "bill_no", label: "Tagihan", nowrap: true },
-          { key: "po_code", label: "PO", nowrap: true },
+          { key: "bill_no", label: "Tagihan" },
+          { key: "po_code", label: "PO" },
           { key: "bill_date", label: "Tanggal", nowrap: true },
           { key: "payable_minor", label: "Nilai", money: true },
           { key: "paid_minor", label: "Dibayar", money: true },

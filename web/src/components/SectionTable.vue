@@ -25,6 +25,10 @@ function cell(row: IntegrationRow, column: Column): string {
   if (value === null || value === undefined) return "-";
   if (column.money) return `Rp ${format(Number(value))}`;
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
+  if (column.datetime) {
+    const date = new Date(String(value));
+    if (!Number.isNaN(date.getTime())) return date.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+  }
   return String(value);
 }
 </script>

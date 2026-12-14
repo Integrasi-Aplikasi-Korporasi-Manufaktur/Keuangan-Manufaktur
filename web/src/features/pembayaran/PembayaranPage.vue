@@ -447,7 +447,7 @@ onUnmounted(() => events?.close());
               <td>{{ paymentType(record.reference_type) }}</td>
               <td class="num strong">{{ format(record.amount_minor) }}</td>
               <td>
-                {{ record.maker }} → {{ checkerLabel(record) }}
+                {{ record.maker }}<template v-if="record.checker || record.first_checker"> → {{ checkerLabel(record) }}</template>
                 <div v-if="record.approved_at" class="muted small">{{ new Date(record.approved_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) }}</div>
               </td>
               <td>

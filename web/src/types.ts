@@ -202,6 +202,7 @@ export type Column = {
   money?: boolean;
   numeric?: boolean;
   nowrap?: boolean;
+  datetime?: boolean;
 };
 
 export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
