@@ -177,8 +177,8 @@ def test_large_payment_requires_two_distinct_checkers(crm) -> None:
                 " WHERE client_id = 'fin-checker' ON CONFLICT (client_id) DO NOTHING"
             )
         )
-    invoice = create_invoice(unit_price_minor=20_000_000_000)
-    assert invoice["total_minor"] > 10_000_000_000
+    invoice = create_invoice(unit_price_minor=200_000_000)
+    assert invoice["total_minor"] > 100_000_000
     payment_id = create_payment(invoice["total_minor"]).json()["payment_id"]
     journals_before = scalar("SELECT count(*) FROM journal_entries")
 
@@ -213,6 +213,19 @@ def test_large_payment_requires_two_distinct_checkers(crm) -> None:
     assert body["requires_second_approval"] is False
     assert body["first_checker"] == "fin-checker"
     assert scalar("SELECT count(*) FROM journal_entries") == journals_before + 1
+
+
+def test_payment_at_threshold_needs_one_checker(crm) -> None:
+    # Tepat Rp100.000.000 masih cukup satu checker; dua checker hanya di atasnya.
+    invoice = create_invoice(unit_price_minor=100_000_000)
+    payment_id = create_payment(100_000_000).json()["payment_id"]
+
+    approved = approve(payment_id, checker="fin-checker")
+
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "PAID"
+    assert approved.json()["approval_level"] == 1
+    assert invoice["total_minor"] > 100_000_000
 
 
 def test_partial_payment_maps_to_partial(crm) -> None:
