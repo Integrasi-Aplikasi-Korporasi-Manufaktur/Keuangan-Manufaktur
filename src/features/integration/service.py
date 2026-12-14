@@ -167,6 +167,67 @@ def crm_snapshot() -> dict[str, Any]:
     return {"source": "CRM", "fetched_at": _now(), "sections": sections}
 
 
+def _number(value: Any) -> int | float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        number = float(str(value))
+    except (TypeError, ValueError):
+        return None
+    return int(number) if number.is_integer() else number
+
+
+def crm_order_items(order_number: str) -> dict[str, Any]:
+    """Barang dalam satu sales order CRM, untuk rincian DP di menu Persetujuan.
+
+    Permintaan DP (POST /v1/customer-advances) hanya membawa nomor sales order,
+    jadi daftar barang dibaca langsung dari GET /v1/sales-orders milik CRM.
+    """
+    base = _base("CRM_BASE_URL")
+    if not base:
+        return _missing("CRM_BASE_URL")
+    headers, error = _auth("CRM", base, "CRM")
+    if error is not None:
+        return error
+    assert headers is not None
+    section = _read_list(f"{base}/v1/sales-orders", headers, title="CRM", auth=("CRM", base))
+    if not section["ok"]:
+        return section
+    order = next(
+        (
+            row
+            for row in section["items"]
+            if order_number in {str(row.get("order_number")), str(row.get("id"))}
+        ),
+        None,
+    )
+    if order is None:
+        return _error("ORDER_NOT_FOUND", f"Sales order {order_number} tidak ada di CRM")
+    lines = order.get("items")
+    if not isinstance(lines, list):
+        return _error("PARTNER_ERROR", "CRM tidak menyertakan daftar barang pada sales order")
+    items = [
+        {
+            "product_id": line.get("product_id"),
+            "product_name": line.get("product_name"),
+            "quantity": _number(line.get("quantity")),
+            "unit_price_minor": _number(line.get("unit_price")),
+            "discount_percent": _number(line.get("discount_percent")),
+            "line_total_minor": _number(line.get("line_total")),
+        }
+        for line in lines
+        if isinstance(line, dict)
+    ]
+    return {
+        "ok": True,
+        "order_number": order.get("order_number") or order_number,
+        "count": len(items),
+        "items": items,
+    }
+
+
 def hrm_snapshot() -> dict[str, Any]:
     base = _base("HRM_BASE_URL")
     if not base:

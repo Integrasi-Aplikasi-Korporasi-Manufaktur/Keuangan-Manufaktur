@@ -156,3 +156,16 @@ export type Approval = {
   request?: Record<string, unknown>;
 };
 export type ApprovalList = { items: Approval[]; counts: Record<ApprovalStatus, number> };
+
+export type CrmOrderItem = {
+  product_id: string | null;
+  product_name: string | null;
+  quantity: number | null;
+  unit_price_minor: number | null;
+  discount_percent: number | null;
+  line_total_minor: number | null;
+};
+
+export type CrmOrderItems =
+  | { ok: true; order_number: string; count: number; items: CrmOrderItem[] }
+  | { ok: false; error: { code: string; message: string; status?: number } };

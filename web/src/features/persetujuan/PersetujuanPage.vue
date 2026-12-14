@@ -2,13 +2,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
-import { approvePayment, approveRequest, fetchApprovals, ProblemError, rejectRequest } from "../../api";
+import { approvePayment, approveRequest, fetchApprovals, fetchCrmOrderItems, ProblemError, rejectRequest } from "../../api";
 import StatusBadge from "../../components/StatusBadge.vue";
 import TabBar from "../../components/TabBar.vue";
 import { format, SECOND_APPROVER_THRESHOLD } from "../../format";
 import { paymentType } from "../../status";
 import { approvals, clearSession, dashboard, loadDashboard, refreshApprovalCount, session } from "../../store";
-import type { Approval, ApprovalList, ApprovalStatus, PendingPayment, Problem } from "../../types";
+import type { Approval, ApprovalList, ApprovalStatus, CrmOrderItem, PendingPayment, Problem } from "../../types";
 
 const route = useRoute();
 const tab = computed<"menunggu" | "riwayat">(() => (route.query.tab === "riwayat" ? "riwayat" : "menunggu"));
@@ -21,6 +21,34 @@ const busy = ref<string>("");
 const rejecting = ref<number | null>(null);
 const reason = ref("");
 const expanded = ref<number | null>(null);
+
+// Permintaan DP hanya membawa nomor sales order, jadi barangnya dibaca dari CRM saat rincian dibuka.
+const ORDER_ITEM_KINDS = new Set(["CUSTOMER_ADVANCE", "CUSTOMER_ADVANCE_REFUND"]);
+type OrderItemsState = { loading: boolean; items: CrmOrderItem[]; error: string };
+const orderItems = ref<Record<string, OrderItemsState>>({});
+
+async function loadOrderItems(item: Approval) {
+  const orderNumber = item.reference;
+  if (!ORDER_ITEM_KINDS.has(item.kind) || !orderNumber) return;
+  const current = orderItems.value[orderNumber];
+  if (current && (current.loading || !current.error)) return;
+  orderItems.value[orderNumber] = { loading: true, items: [], error: "" };
+  try {
+    const result = await fetchCrmOrderItems(session.token, orderNumber);
+    orderItems.value[orderNumber] = result.ok
+      ? { loading: false, items: result.items, error: "" }
+      : { loading: false, items: [], error: result.error.message };
+  } catch (error) {
+    orderItems.value[orderNumber] = { loading: false, items: [], error: toProblem(error).message };
+  }
+}
+
+function toggle(item: Approval) {
+  expanded.value = expanded.value === item.approval_id ? null : item.approval_id;
+  if (expanded.value === item.approval_id) void loadOrderItems(item);
+}
+const orderState = (item: Approval): OrderItemsState | null =>
+  ORDER_ITEM_KINDS.has(item.kind) ? (orderItems.value[item.reference ?? ""] ?? null) : null;
 
 function toProblem(error: unknown): Problem {
   if (error instanceof ProblemError) {
@@ -128,6 +156,7 @@ const LABELS: Record<string, string> = {
   cost_center: "Cost center",
   customer_id: "Pelanggan",
   description: "Deskripsi",
+  discount_percent: "Diskon (%)",
   due_date: "Jatuh tempo",
   estimated_salary_minor: "Estimasi gaji per orang",
   external_ref: "Referensi",
@@ -139,14 +168,18 @@ const LABELS: Record<string, string> = {
   issued_on: "Tanggal terbit",
   item_code: "Kode barang",
   kind: "Jenis",
+  line_total_minor: "Jumlah",
   lot_no: "Lot",
   manpower_request_id: "Permintaan SDM",
   payroll_run_id: "Run payroll",
   period: "Periode",
   po_code: "PO",
   pph21_minor: "PPh 21",
+  product_id: "Kode produk",
+  product_name: "Produk",
   qty: "Qty",
   quantity: "Qty",
+  received_on: "Tanggal diterima",
   refunded_on: "Tanggal refund",
   sales_order_id: "Sales order",
   subtotal_minor: "Subtotal",
@@ -181,7 +214,8 @@ const fields = (item: Approval) => {
 };
 const lines = (item: Approval) => {
   const value = (item.request ?? {}).items ?? (item.request ?? {}).lines;
-  return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+  if (Array.isArray(value)) return value as Record<string, unknown>[];
+  return (orderState(item)?.items ?? []) as unknown as Record<string, unknown>[];
 };
 const lineKeys = (item: Approval) => {
   const keys = Object.keys(lines(item)[0] ?? {}).filter((key) => !HIDDEN.has(key));
@@ -190,7 +224,7 @@ const lineKeys = (item: Approval) => {
 };
 // Harga satuan itu tarif, bukan jumlah, jadi tidak ditotalkan.
 const totalFor = (item: Approval, key: string): string | null => {
-  if (key === "unit_price_minor") return null;
+  if (key === "unit_price_minor" || key === "discount_percent") return null;
   let total = 0;
   let seen = false;
   for (const line of lines(item)) {
@@ -253,7 +287,7 @@ void refreshApprovalCount();
             <span v-if="item.decided_at">{{ " · " }}{{ item.status === "APPROVED" ? "Disetujui" : "Ditolak" }} {{ item.decided_by }} · {{ time(item.decided_at) }}</span>
           </div>
           <p v-if="item.reason" class="request-reason">Alasan: {{ item.reason }}</p>
-          <button class="linklike" type="button" @click="expanded = expanded === item.approval_id ? null : item.approval_id">
+          <button class="linklike" type="button" @click="toggle(item)">
             {{ expanded === item.approval_id ? "Sembunyikan rincian" : "Lihat rincian" }}
           </button>
           <div v-if="expanded === item.approval_id" class="request-detail">
@@ -263,6 +297,15 @@ void refreshApprovalCount();
                 <dd :class="{ num: typeof value === 'number' }">{{ display(key, value) }}</dd>
               </template>
             </dl>
+            <template v-if="orderState(item)">
+              <p class="order-items-note">
+                Barang pesanan {{ item.reference }}, dibaca langsung dari CRM.
+              </p>
+              <p v-if="orderState(item)?.loading" class="order-items-note">Memuat barang pesanan dari CRM…</p>
+              <p v-else-if="orderState(item)?.error" class="order-items-note warn">
+                Barang pesanan belum bisa dimuat: {{ orderState(item)?.error }}
+              </p>
+            </template>
             <table v-if="lines(item).length" class="compact">
               <thead>
                 <tr>

@@ -103,3 +103,66 @@ def test_missing_base_reports_config(monkeypatch):
     monkeypatch.delenv("CRM_BASE_URL", raising=False)
     sections = service.crm_snapshot()["sections"]
     assert sections["customers"]["error"]["code"] == "CONFIG_MISSING"
+
+
+def _crm_orders(monkeypatch, orders):
+    monkeypatch.setenv("CRM_BASE_URL", "https://crm.example")
+    monkeypatch.setenv("CRM_CLIENT_ID", "keuangan")
+    monkeypatch.setenv("CRM_CLIENT_SECRET", "rahasia")
+    service._TOKEN_CACHE.clear()
+
+    def fake_request(method, url, *, headers=None, json=None):
+        if url.endswith("/oauth/token"):
+            return httpx.Response(200, json={"access_token": "tok-crm", "expires_in": 3600})
+        assert url.endswith("/v1/sales-orders")
+        return httpx.Response(200, json=orders)
+
+    monkeypatch.setattr(service, "_request", fake_request)
+
+
+def test_crm_order_items_maps_lines(monkeypatch):
+    _crm_orders(
+        monkeypatch,
+        [
+            {"id": 1, "order_number": "SO-OTHER", "items": []},
+            {
+                "id": 2,
+                "order_number": "SO-202612-0002",
+                "items": [
+                    {"product_id": "PIPA-01", "product_name": "Pipa baja", "unit_price": "150000",
+                     "quantity": 10, "discount_percent": 0, "line_total": 1500000},
+                    {"product_id": "PAPAN-01", "product_name": "Papan kayu", "unit_price": 80000,
+                     "quantity": 5, "discount_percent": 5, "line_total": 380000},
+                ],
+            },
+        ],
+    )
+
+    body = service.crm_order_items("SO-202612-0002")
+
+    assert body["ok"] is True
+    assert body["count"] == 2
+    assert body["items"][0] == {
+        "product_id": "PIPA-01",
+        "product_name": "Pipa baja",
+        "quantity": 10,
+        "unit_price_minor": 150000,
+        "discount_percent": 0,
+        "line_total_minor": 1500000,
+    }
+    assert body["items"][1]["product_name"] == "Papan kayu"
+
+
+def test_crm_order_items_unknown_order(monkeypatch):
+    _crm_orders(monkeypatch, [{"id": 1, "order_number": "SO-OTHER", "items": []}])
+
+    body = service.crm_order_items("SO-TIDAK-ADA")
+
+    assert body["ok"] is False
+    assert body["error"]["code"] == "ORDER_NOT_FOUND"
+
+
+def test_crm_order_items_missing_base(monkeypatch):
+    monkeypatch.delenv("CRM_BASE_URL", raising=False)
+
+    assert service.crm_order_items("SO-1")["error"]["code"] == "CONFIG_MISSING"

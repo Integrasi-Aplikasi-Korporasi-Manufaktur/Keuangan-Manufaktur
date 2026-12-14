@@ -1159,6 +1159,16 @@ tbody tr:hover td {
   gap: 10px;
 }
 
+.order-items-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.order-items-note.warn {
+  color: var(--danger, #b42318);
+}
+
 .kv {
   display: grid;
   grid-template-columns: max-content 1fr;

@@ -36,3 +36,13 @@ def integration_hrm(client: Client = Depends(require_scope("dashboard:read"))) -
 )
 def integration_scm(client: Client = Depends(require_scope("dashboard:read"))) -> dict[str, object]:
     return service.scm_snapshot()
+
+
+@router.get(
+    "/v1/integration/crm/sales-orders/{order_number}/items",
+    responses={200: {"description": "Barang sales order CRM; kegagalan mitra ada di body (ok=false)"}},
+)
+def integration_crm_order_items(
+    order_number: str, client: Client = Depends(require_scope("dashboard:read"))
+) -> dict[str, object]:
+    return service.crm_order_items(order_number)
