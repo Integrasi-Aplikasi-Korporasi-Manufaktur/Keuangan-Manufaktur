@@ -5,7 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 export type QueryField = {
   key: string;
   label: string;
-  type?: "text" | "date";
+  type?: "text" | "date" | "month";
   placeholder?: string;
 };
 
