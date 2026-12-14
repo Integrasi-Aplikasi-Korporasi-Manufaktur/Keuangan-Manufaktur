@@ -32,7 +32,7 @@ const selecting = ref(false);
 const obligationType = ref("all");
 const obligationStatus = ref("all");
 const obligationQ = ref("");
-const obligationSort = ref("due_date");
+const obligationSort = ref("-due_date");
 const obligationPage = ref(1);
 
 const historyType = ref("all");
@@ -275,7 +275,8 @@ onUnmounted(() => events?.close());
         <label>
           Urutan
           <select v-model="obligationSort" @change="applyObligationFilter">
-            <option value="due_date">Jatuh tempo terdekat</option>
+            <option value="-due_date">Terbaru</option>
+            <option value="due_date">Terlama</option>
             <option value="-outstanding_minor">Sisa terbesar</option>
             <option value="outstanding_minor">Sisa terkecil</option>
             <option value="reference_id">Referensi A–Z</option>

@@ -898,6 +898,17 @@ def payment_obligations(
                 entry[1]["reference_id"],
             )
         )
+    elif sort == "-due_date":
+        # Terbaru dulu: tanggal paling baru di atas, kewajiban tanpa tanggal tetap di bawah.
+        entries.sort(
+            key=lambda entry: (
+                entry[0] is not None,
+                entry[0] or date.min,
+                entry[1]["reference_type"],
+                entry[1]["reference_id"],
+            ),
+            reverse=True,
+        )
     elif sort == "outstanding_minor":
         entries.sort(key=lambda entry: (entry[1]["outstanding_minor"], entry[1]["reference_type"], entry[1]["reference_id"]))
     elif sort == "-outstanding_minor":
