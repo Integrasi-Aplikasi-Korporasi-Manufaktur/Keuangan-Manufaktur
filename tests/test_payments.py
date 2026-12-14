@@ -320,3 +320,94 @@ def test_payment_survives_engine_restart(crm) -> None:
     assert second.json() == first.json()
     assert scalar("SELECT count(*) FROM payments") == 1
     assert scalar("SELECT count(*) FROM journal_entries") == 2
+
+
+def test_payment_obligations_and_history_include_all_reference_types(crm) -> None:
+    invoice = create_invoice()
+    payment = create_payment(5_000_000).json()
+    duplicate = client.post(
+        "/v1/payments",
+        json={
+            "reference_type": "INVOICE",
+            "reference_id": "INV-SO-PAY-1",
+            "paid_on": "2026-12-01",
+            "amount_minor": 1_000_000,
+        },
+        headers={**bearer("fin-demo"), "Idempotency-Key": "payment:INVOICE:INV-SO-PAY-1:2"},
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "PAYMENT_PENDING_EXISTS"
+
+    with engine.begin() as connection:
+        vendor_journal = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES ('2026-11', DATE '2026-11-20', 'Seed vendor bill') RETURNING id"
+            )
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO vendor_bills (bill_no, supplier_invoice_no, po_code, bill_date,"
+                " subtotal_minor, tax_minor, payable_minor, paid_minor, status, journal_entry_id)"
+                " VALUES ('VB-1', 'SI-1', 'PO-X', DATE '2026-11-20', 6_000_000, 1_000_000,"
+                " 7_000_000, 0, 'MATCHED', :journal_id)"
+            ),
+            {"journal_id": vendor_journal},
+        )
+        payroll_journal = connection.execute(
+            text(
+                "INSERT INTO journal_entries (period, posted_on, memo)"
+                " VALUES ('2026-11', DATE '2026-11-30', 'Seed payroll') RETURNING id"
+            )
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO payroll_accruals (run_id, period, total_minor, gross_minor,"
+                " paid_minor, pph21_minor, paid_pph21_minor, bpjs_minor, paid_bpjs_minor,"
+                " status, journal_entry_id)"
+                " VALUES ('RUN-X', '2026-11', 10_000_000, 12_000_000, 2_000_000,"
+                " 1_000_000, 0, 500_000, 250_000, 'POSTED', :journal_id)"
+            ),
+            {"journal_id": payroll_journal},
+        )
+
+    obligations = client.get(
+        "/v1/payment-obligations?status=all&per_page=100", headers=bearer("fin-demo")
+    )
+    assert obligations.status_code == 200, obligations.text
+    by_reference = {
+        (item["reference_type"], item["reference_id"]): item
+        for item in obligations.json()["items"]
+    }
+    assert by_reference[("INVOICE", "INV-SO-PAY-1")]["outstanding_minor"] == invoice["total_minor"]
+    assert by_reference[("INVOICE", "INV-SO-PAY-1")]["pending_payment"]["payment_id"] == payment[
+        "payment_id"
+    ]
+    assert by_reference[("VENDOR_BILL", "VB-1")]["po_code"] == "PO-X"
+    assert by_reference[("PAYROLL", "RUN-X")]["outstanding_minor"] == 8_000_000
+    assert by_reference[("PAYROLL_PPH21", "RUN-X")]["outstanding_minor"] == 1_000_000
+    assert by_reference[("PAYROLL_BPJS", "RUN-X")]["outstanding_minor"] == 250_000
+
+    available = client.get(
+        "/v1/payment-obligations?reference_type=INVOICE&status=available",
+        headers=bearer("fin-demo"),
+    )
+    assert available.json()["total"] == 0
+
+    assert approve(payment["payment_id"]).status_code == 200
+    history = client.get(
+        "/v1/payments?reference_type=INVOICE&reference_id=INV-SO-PAY-1&status=PAID",
+        headers=bearer("fin-checker"),
+    )
+    assert history.status_code == 200, history.text
+    assert history.json()["total"] == 1
+    assert history.json()["items"][0]["maker"] == "fin-demo"
+    assert history.json()["items"][0]["checker"] == "fin-checker"
+
+    assert client.get("/v1/payment-obligations", headers=bearer("crm-kel7")).status_code == 403
+    assert client.get("/v1/payments", headers=bearer("crm-kel7")).status_code == 403
+    invalid = client.get(
+        "/v1/payment-obligations?sort=nope", headers=bearer("fin-demo")
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "INVALID_SORT"

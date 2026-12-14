@@ -752,6 +752,237 @@ def aging_report(as_of: str) -> dict[str, object]:
     }
 
 
+PAYMENT_REFERENCE_TYPES = {"INVOICE", "VENDOR_BILL", "PAYROLL", "PAYROLL_PPH21", "PAYROLL_BPJS"}
+PAYMENT_STATUSES = {"PENDING", "PAID", "FAILED"}
+
+
+def _csv_filter(value: str | None, allowed: set[str], label: str) -> list[str]:
+    if value is None or not value.strip():
+        return []
+    values = list(dict.fromkeys(item.strip().upper() for item in value.split(",") if item.strip()))
+    invalid = [item for item in values if item not in allowed]
+    if invalid:
+        raise ApiError(422, f"INVALID_{label}", f"{label}: {', '.join(invalid)}")
+    return values
+
+
+def _paged(items: list[dict], page: int, per_page: int) -> dict:
+    if page < 1 or not 1 <= per_page <= 100:
+        raise ApiError(422, "INVALID_PAGINATION", "page minimal 1 dan per_page 1-100")
+    start = (page - 1) * per_page
+    return {
+        "items": items[start : start + per_page],
+        "total": len(items),
+        "page": page,
+        "per_page": per_page,
+    }
+
+
+def payment_obligations(
+    *,
+    reference_type: str | None = None,
+    status: str = "available",
+    q: str | None = None,
+    sort: str = "due_date",
+    page: int = 1,
+    per_page: int = 20,
+) -> dict:
+    if status not in ("available", "pending", "all"):
+        raise ApiError(422, "INVALID_STATUS", f"status: {status}")
+    types = _csv_filter(reference_type, PAYMENT_REFERENCE_TYPES, "REFERENCE_TYPE")
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                """
+                WITH obligations AS (
+                    SELECT 'INVOICE' AS reference_type, invoice_no AS reference_id,
+                           customer_id, NULL::text AS po_code, NULL::text AS period,
+                           due_date, NULL::date AS bill_date, due_date AS sort_date,
+                           total_minor - paid_minor - credited_minor - advance_applied_minor
+                               AS outstanding_minor,
+                           status AS source_status
+                    FROM invoices
+                    WHERE total_minor - paid_minor - credited_minor - advance_applied_minor > 0
+                    UNION ALL
+                    SELECT 'VENDOR_BILL', bill_no, NULL, po_code, NULL,
+                           NULL::date, bill_date, bill_date,
+                           payable_minor - paid_minor, status
+                    FROM vendor_bills
+                    WHERE payable_minor - paid_minor > 0
+                    UNION ALL
+                    SELECT 'PAYROLL', run_id, NULL, NULL, period,
+                           NULL::date, NULL::date, (period || '-01')::date,
+                           total_minor - paid_minor,
+                           CASE WHEN paid_minor > 0 THEN 'PARTIALLY_PAID' ELSE 'UNPAID' END
+                    FROM payroll_accruals
+                    WHERE total_minor - paid_minor > 0
+                    UNION ALL
+                    SELECT 'PAYROLL_PPH21', run_id, NULL, NULL, period,
+                           NULL::date, NULL::date, (period || '-01')::date,
+                           pph21_minor - paid_pph21_minor,
+                           CASE WHEN paid_pph21_minor > 0 THEN 'PARTIALLY_PAID' ELSE 'UNPAID' END
+                    FROM payroll_accruals
+                    WHERE pph21_minor - paid_pph21_minor > 0
+                    UNION ALL
+                    SELECT 'PAYROLL_BPJS', run_id, NULL, NULL, period,
+                           NULL::date, NULL::date, (period || '-01')::date,
+                           bpjs_minor - paid_bpjs_minor,
+                           CASE WHEN paid_bpjs_minor > 0 THEN 'PARTIALLY_PAID' ELSE 'UNPAID' END
+                    FROM payroll_accruals
+                    WHERE bpjs_minor - paid_bpjs_minor > 0
+                ), pending AS (
+                    SELECT DISTINCT ON (reference_type, reference_id)
+                           reference_type, reference_id, id AS payment_id, paid_on,
+                           amount_minor, maker, first_checker
+                    FROM payments
+                    WHERE status = 'PENDING'
+                    ORDER BY reference_type, reference_id, id
+                )
+                SELECT o.*, p.payment_id AS pending_id, p.paid_on AS pending_paid_on,
+                       p.amount_minor AS pending_amount_minor, p.maker AS pending_maker,
+                       p.first_checker AS pending_first_checker
+                FROM obligations o
+                LEFT JOIN pending p
+                  ON p.reference_type = o.reference_type AND p.reference_id = o.reference_id
+                """
+            )
+        ).all()
+
+    entries: list[tuple[object, dict]] = []
+    needle = (q or "").strip().lower()
+    for row in rows:
+        if types and row.reference_type not in types:
+            continue
+        contexts = [row.reference_id, row.customer_id or "", row.po_code or "", row.period or ""]
+        if needle and not any(needle in value.lower() for value in contexts):
+            continue
+        pending_payment = None
+        if row.pending_id is not None:
+            pending_payment = {
+                "payment_id": row.pending_id,
+                "paid_on": row.pending_paid_on.isoformat(),
+                "amount_minor": row.pending_amount_minor,
+                "maker": row.pending_maker,
+                "first_checker": row.pending_first_checker,
+            }
+        if status == "available" and pending_payment is not None:
+            continue
+        if status == "pending" and pending_payment is None:
+            continue
+        entries.append(
+            (
+                row.sort_date,
+                {
+                    "reference_type": row.reference_type,
+                    "reference_id": row.reference_id,
+                    "customer_id": row.customer_id,
+                    "po_code": row.po_code,
+                    "period": row.period,
+                    "due_date": row.due_date.isoformat() if row.due_date else None,
+                    "bill_date": row.bill_date.isoformat() if row.bill_date else None,
+                    "outstanding_minor": row.outstanding_minor,
+                    "currency": "IDR",
+                    "source_status": row.source_status,
+                    "pending_payment": pending_payment,
+                    "available_for_recording": pending_payment is None,
+                },
+            )
+        )
+
+    if sort == "due_date":
+        entries.sort(
+            key=lambda entry: (
+                entry[0] is None,
+                entry[0] or date.min,
+                entry[1]["reference_type"],
+                entry[1]["reference_id"],
+            )
+        )
+    elif sort == "outstanding_minor":
+        entries.sort(key=lambda entry: (entry[1]["outstanding_minor"], entry[1]["reference_type"], entry[1]["reference_id"]))
+    elif sort == "-outstanding_minor":
+        entries.sort(key=lambda entry: (-entry[1]["outstanding_minor"], entry[1]["reference_type"], entry[1]["reference_id"]))
+    elif sort == "reference_id":
+        entries.sort(key=lambda entry: (entry[1]["reference_id"], entry[1]["reference_type"]))
+    else:
+        raise ApiError(422, "INVALID_SORT", f"sort: {sort}")
+    return _paged([item for _, item in entries], page, per_page)
+
+
+def payment_history(
+    *,
+    reference_type: str | None = None,
+    reference_id: str | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    sort: str = "-paid_on",
+    page: int = 1,
+    per_page: int = 20,
+) -> dict:
+    sorts = {
+        "paid_on": "paid_on ASC, id ASC",
+        "-paid_on": "paid_on DESC, id DESC",
+        "payment_id": "id ASC",
+        "-payment_id": "id DESC",
+        "amount_minor": "amount_minor ASC, id ASC",
+        "-amount_minor": "amount_minor DESC, id DESC",
+    }
+    if sort not in sorts:
+        raise ApiError(422, "INVALID_SORT", f"sort: {sort}")
+    if page < 1 or not 1 <= per_page <= 100:
+        raise ApiError(422, "INVALID_PAGINATION", "page minimal 1 dan per_page 1-100")
+    types = _csv_filter(reference_type, PAYMENT_REFERENCE_TYPES, "REFERENCE_TYPE")
+    statuses = _csv_filter(status, PAYMENT_STATUSES, "STATUS")
+    conditions: list[str] = []
+    params: dict[str, object] = {"limit": per_page, "offset": (page - 1) * per_page}
+    if types:
+        conditions.append("reference_type = ANY(:reference_types)")
+        params["reference_types"] = types
+    if statuses:
+        conditions.append("status = ANY(:statuses)")
+        params["statuses"] = statuses
+    if reference_id:
+        conditions.append("reference_id = :reference_id")
+        params["reference_id"] = reference_id
+    if q and q.strip():
+        conditions.append(
+            "(reference_id ILIKE :q OR maker ILIKE :q OR COALESCE(checker, '') ILIKE :q"
+            " OR COALESCE(first_checker, '') ILIKE :q)"
+        )
+        params["q"] = f"%{q.strip()}%"
+    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    with engine.connect() as connection:
+        total = connection.execute(text(f"SELECT COUNT(*) FROM payments{where}"), params).scalar_one()
+        rows = connection.execute(
+            text(
+                "SELECT id, reference_type, reference_id, paid_on, currency, amount_minor,"
+                " status, maker, checker, first_checker, first_approved_at, approved_at,"
+                f" journal_entry_id, created_at FROM payments{where}"
+                f" ORDER BY {sorts[sort]} LIMIT :limit OFFSET :offset"
+            ),
+            params,
+        ).all()
+    items = [
+        {
+            "payment_id": row.id,
+            "reference_type": row.reference_type,
+            "reference_id": row.reference_id,
+            "paid_on": row.paid_on.isoformat(),
+            "currency": row.currency,
+            "amount_minor": row.amount_minor,
+            "status": row.status,
+            "maker": row.maker,
+            "checker": row.checker,
+            "first_checker": row.first_checker,
+            "first_approved_at": row.first_approved_at.isoformat() if row.first_approved_at else None,
+            "approved_at": row.approved_at.isoformat() if row.approved_at else None,
+            "journal_entry_id": row.journal_entry_id,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in rows
+    ]
+    return {"items": items, "total": total, "page": page, "per_page": per_page}
+
 
 def _insert_payment(
     payload: dict, key: str, payload_hash: str, maker: str, request_id: str
@@ -827,6 +1058,19 @@ def _insert_payment(
                 422,
                 "REFERENCE_TYPE_UNSUPPORTED",
                 f"reference_type {reference_type} tidak didukung",
+            )
+        pending = connection.execute(
+            text(
+                "SELECT id FROM payments WHERE reference_type = :reference_type"
+                " AND reference_id = :reference_id AND status = 'PENDING' ORDER BY id LIMIT 1"
+            ),
+            {"reference_type": reference_type, "reference_id": reference_id},
+        ).first()
+        if pending is not None:
+            raise ApiError(
+                409,
+                "PAYMENT_PENDING_EXISTS",
+                f"{reference_type} {reference_id} masih memiliki pembayaran pending #{pending.id}",
             )
         if payload["amount_minor"] > outstanding:
             raise ApiError(

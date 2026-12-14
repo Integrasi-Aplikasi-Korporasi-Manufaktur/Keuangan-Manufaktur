@@ -103,7 +103,7 @@ Ini berbeda dari gerbang approval D18. Gerbang D18 terjadi sebelum request dipro
 Contoh kasus nyata, invoice Rp850.000.000:
 
 1. Customer mentransfer penuh Rp850.000.000 ke rekening perusahaan. Uang sudah masuk, tetapi invoice belum lunas di sistem.
-2. Staf `fin-demo` mencatat pembayaran itu lewat API sebagai maker. Status pembayaran menjadi `PENDING`.
+2. Staf `fin-demo` mencatat pembayaran itu lewat menu **Pembayaran** sebagai maker. Status pembayaran menjadi `PENDING`. Menu tersebut mengambil referensi dan sisa nominal dari `GET /v1/payment-obligations`; riwayatnya dibaca dari `GET /v1/payments`. Satu referensi hanya boleh memiliki satu payment `PENDING` aktif.
 3. `fin-checker` menyetujui pembayaran itu. Tampilan menunjukkan 1/2, dan `first_checker` terisi `fin-checker`.
 4. Status tetap `PENDING`. Belum ada jurnal yang dibuat, dan CRM belum menerima callback apa pun.
 5. `fin-manager` menyetujui pembayaran yang sama. Tampilan menunjukkan 2/2, status berubah menjadi `PAID`.
@@ -369,7 +369,9 @@ Tabel indeks berikut adalah satu-satunya daftar endpoint. Contoh request dan res
 | GET | `/healthz` | terbuka | — | — | Health check |
 | POST | `/oauth/token` | terbuka | — | — | Tukar client ID/secret demo jadi token |
 | GET | `/v1/dashboard?period=&as_of=&limit=` | Keuangan | `dashboard:read` | — | Read model dashboard |
-| POST | `/v1/payments` | Keuangan | `internal:write` | `payment:{reference_type}:{reference_id}` | Buat pembayaran (maker) |
+| GET | `/v1/payment-obligations` | Keuangan | `internal:write` | — | Kewajiban yang masih bersisa untuk dicatat pembayarannya |
+| GET | `/v1/payments` | Keuangan | `internal:write` | — | Riwayat pencatatan pembayaran |
+| POST | `/v1/payments` | Keuangan | `internal:write` | `payment:{reference_type}:{reference_id}:{seq}` | Buat pembayaran (maker) |
 | POST | `/v1/payments/{payment_id}/approve` | Keuangan | `internal:write` | `payment-approve:{payment_id}` | Setujui pembayaran (checker) |
 | POST | `/v1/periods/{period}/close` | Keuangan | `internal:write` | — | Tutup buku |
 | POST | `/v1/periods/{period}/reopen` | Keuangan | `internal:write` | — | Buka buku dengan `approval_ref` |
@@ -666,7 +668,13 @@ Parameter `period`, `as_of`, `limit` (1–200, default 50). Respons berikut dipa
 {"period":"2026-11","as_of":"2026-12-01","summary":{"cash_minor":0,"receivables_minor":0,"payables_minor":0,"pending_payments_count":0,"pending_payments_minor":0,"budget_remaining_minor":400000000,"period_status":"OPEN"},"receivables":{"as_of":"2026-12-01","buckets_minor":{"0-30":0,"31-60":0,"61-90":0,">90":0},"customers":[]},"payables":{"outstanding_minor":0,"bills":[]},"payments":{"pending":[],"pending_count":0,"pending_minor":0},"budgets":{"PRD-01":200000000,"WH-01":300000000},"payroll":{"accruals":[],"outstanding_minor":0},"journal":[],"audit":[],"profit_loss":{"period":"2026-11","revenue_minor":0,"retur_minor":0,"hpp_minor":0,"salary_expense_minor":0,"repair_expense_minor":0,"profit_minor":0},"balance_sheet":{"as_of":"2026-12-01","assets":{},"liabilities":{},"equity_minor":0,"total_assets_minor":0,"total_liabilities_equity_minor":0,"balanced":true}}
 ```
 
+###### `GET /v1/payment-obligations` dan `GET /v1/payments`
+
+Keduanya memerlukan scope `internal:write` dan mendukung `reference_type`, `status`, `q`, `sort`, `page`, dan `per_page` (1–100, default 20). `GET /v1/payments` juga mendukung filter persis `reference_id`. Kewajiban yang payment-nya masih `PENDING` tetap ditampilkan dengan ringkasan pending, tetapi tidak tersedia untuk pencatatan kedua.
+
 ###### `POST /v1/payments`
+
+Satu referensi hanya boleh memiliki satu payment `PENDING` aktif; percobaan kedua dengan key berbeda menjawab `409 PAYMENT_PENDING_EXISTS`.
 
 `reference_type`: `INVOICE`, `VENDOR_BILL`, `PAYROLL`, `PAYROLL_PPH21`, `PAYROLL_BPJS`.
 
@@ -678,7 +686,7 @@ Parameter `period`, `as_of`, `limit` (1–200, default 50). Respons berikut dipa
 {"payment_id":1,"reference_type":"INVOICE","reference_id":"INV-SO-1001","status":"PENDING","paid_on":"2026-12-01","currency":"IDR","amount_minor":11100000,"maker":"fin-demo"}
 ```
 
-Gagal: `404 INVOICE_NOT_FOUND`/`VENDOR_BILL_NOT_FOUND`/`PAYROLL_NOT_FOUND`, `409 PAYMENT_EXISTS`, `422 PAYMENT_EXCEEDS_RECEIVABLE`, `422 PAYMENT_PARTIAL_UNSUPPORTED` (`VENDOR_BILL` wajib lunas penuh per invoice), `422 REFERENCE_TYPE_UNSUPPORTED`.
+Gagal: `404 INVOICE_NOT_FOUND`/`VENDOR_BILL_NOT_FOUND`/`PAYROLL_NOT_FOUND`, `409 PAYMENT_EXISTS`, `409 PAYMENT_PENDING_EXISTS`, `422 PAYMENT_EXCEEDS_RECEIVABLE`, `422 PAYMENT_PARTIAL_UNSUPPORTED` (`VENDOR_BILL` wajib lunas penuh per invoice), `422 REFERENCE_TYPE_UNSUPPORTED`.
 
 ###### `POST /v1/payments/{payment_id}/approve`
 

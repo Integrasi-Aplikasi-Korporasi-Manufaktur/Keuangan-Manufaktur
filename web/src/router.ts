@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import AnggaranPage from "./features/anggaran/AnggaranPage.vue";
 import IntegrasiPage from "./features/integrasi/IntegrasiPage.vue";
 import JurnalPage from "./features/jurnal/JurnalPage.vue";
+import PembayaranPage from "./features/pembayaran/PembayaranPage.vue";
 import PersetujuanPage from "./features/persetujuan/PersetujuanPage.vue";
 import PiutangPage from "./features/piutang/PiutangPage.vue";
 import RingkasanPage from "./features/ringkasan/RingkasanPage.vue";
@@ -34,6 +35,14 @@ export const router = createRouter({
       meta: {
         title: "Piutang",
         description: "Tagihan ke pelanggan yang belum dibayar, dikelompokkan menurut umur.",
+      },
+    },
+    {
+      path: "/pembayaran",
+      component: PembayaranPage,
+      meta: {
+        title: "Pembayaran",
+        description: "Catat pembayaran dari daftar kewajiban yang masih bersisa, lalu periksa riwayat pencatatannya.",
       },
     },
     {

@@ -16,6 +16,8 @@ from features.order_to_cash.repository import (
     post_credit_note,
     post_customer_advance,
     post_customer_advance_refund,
+    payment_history,
+    payment_obligations,
     post_invoice,
     post_payment,
 )
@@ -298,6 +300,48 @@ def aging(
 ) -> dict[str, object]:
     return aging_report((as_of or date.today()).isoformat())
 
+
+
+@router.get("/v1/payment-obligations")
+def get_payment_obligations(
+    reference_type: str | None = Query(default=None),
+    status: str = Query(default="available"),
+    q: str | None = Query(default=None),
+    sort: str = Query(default="due_date"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=20, ge=1, le=100),
+    client: Client = Depends(require_scope("internal:write")),
+) -> dict[str, object]:
+    return payment_obligations(
+        reference_type=reference_type,
+        status=status,
+        q=q,
+        sort=sort,
+        page=page,
+        per_page=per_page,
+    )
+
+
+@router.get("/v1/payments")
+def get_payments(
+    reference_type: str | None = Query(default=None),
+    reference_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    sort: str = Query(default="-paid_on"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=20, ge=1, le=100),
+    client: Client = Depends(require_scope("internal:write")),
+) -> dict[str, object]:
+    return payment_history(
+        reference_type=reference_type,
+        reference_id=reference_id,
+        status=status,
+        q=q,
+        sort=sort,
+        page=page,
+        per_page=per_page,
+    )
 
 
 class PaymentRequest(BaseModel):

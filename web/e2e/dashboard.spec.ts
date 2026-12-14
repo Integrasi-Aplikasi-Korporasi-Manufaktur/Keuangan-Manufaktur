@@ -127,6 +127,7 @@ const NAV = [
   "Ringkasan",
   "Persetujuan",
   "Piutang",
+  "Pembayaran",
   "Utang & pembayaran",
   "Anggaran & payroll",
   "Jurnal & audit",
@@ -592,4 +593,112 @@ test("prefers-reduced-motion mematikan transisi", async ({ page }) => {
   const behavior = await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
   expect(duration).toBe("0s");
   expect(behavior).toBe("auto");
+});
+
+test("pembayaran: fin-demo mencatat kewajiban yang dipilih dan riwayat tampil", async ({ page }) => {
+  await mockDashboard(page);
+  let postedBody: Record<string, unknown> | null = null;
+  let postedKey = "";
+  const created = {
+    payment_id: 10,
+    reference_type: "INVOICE",
+    reference_id: "INV-001",
+    paid_on: "2026-12-14",
+    currency: "IDR",
+    amount_minor: 85_000_000_000,
+    status: "PENDING",
+    maker: "fin-demo",
+    checker: null,
+    first_checker: null,
+    first_approved_at: null,
+    approved_at: null,
+    journal_entry_id: null,
+    created_at: "2026-12-14T10:00:00+00:00",
+  };
+  await page.route("**/v1/payment-obligations*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          {
+            reference_type: "INVOICE",
+            reference_id: "INV-001",
+            customer_id: "CUST-001",
+            po_code: null,
+            period: null,
+            due_date: "2026-12-19",
+            bill_date: null,
+            outstanding_minor: 85_000_000_000,
+            currency: "IDR",
+            source_status: "ISSUED",
+            pending_payment: null,
+            available_for_recording: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 20,
+      }),
+    }),
+  );
+  await page.route("**/v1/payments*", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      postedBody = request.postDataJSON() as Record<string, unknown>;
+      postedKey = request.headers()["idempotency-key"] ?? "";
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify(created),
+      });
+    }
+    const url = new URL(request.url());
+    if (url.searchParams.has("reference_id")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: [], total: 0, page: 1, per_page: 1 }),
+      });
+    }
+    const paid = {
+      ...created,
+      payment_id: 9,
+      amount_minor: 1_000_000,
+      status: "PAID",
+      checker: "fin-checker",
+      approved_at: "2026-12-14T09:00:00+00:00",
+      journal_entry_id: 99,
+    };
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: postedBody ? [created, paid] : [paid],
+        total: postedBody ? 2 : 1,
+        page: 1,
+        per_page: 20,
+      }),
+    });
+  });
+
+  await login(page);
+  await go(page, "Pembayaran");
+  await expect(page.getByRole("heading", { level: 2, name: "Daftar kewajiban" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "INV-001" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Riwayat pencatatan" })).toBeVisible();
+  await expect(page.getByText("fin-checker")).toBeVisible();
+
+  await page.getByRole("button", { name: "INV-001" }).click();
+  await expect(page.getByRole("button", { name: "Catat pembayaran" })).toBeEnabled();
+  await page.getByRole("button", { name: "Catat pembayaran" }).click();
+
+  await expect(page.getByText(/Pembayaran #10 untuk INV-001 dicatat/)).toBeVisible();
+  expect(postedBody).toMatchObject({
+    reference_type: "INVOICE",
+    reference_id: "INV-001",
+    amount_minor: 85_000_000_000,
+  });
+  expect(postedKey).toBe("payment:INVOICE:INV-001:1");
+  await expect(page.getByRole("cell", { name: "#10" })).toBeVisible();
 });

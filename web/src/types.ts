@@ -52,6 +52,44 @@ export type PendingPayment = {
   maker: string;
   first_checker: string | null;
 };
+export type PendingPaymentSummary = {
+  payment_id: number;
+  paid_on: string;
+  amount_minor: number;
+  maker: string;
+  first_checker: string | null;
+};
+export type PaymentObligation = {
+  reference_type: string;
+  reference_id: string;
+  customer_id: string | null;
+  po_code: string | null;
+  period: string | null;
+  due_date: string | null;
+  bill_date: string | null;
+  outstanding_minor: number;
+  currency: string;
+  source_status: string;
+  pending_payment: PendingPaymentSummary | null;
+  available_for_recording: boolean;
+};
+export type PaymentRecord = {
+  payment_id: number;
+  reference_type: string;
+  reference_id: string;
+  paid_on: string;
+  currency: string;
+  amount_minor: number;
+  status: string;
+  maker: string;
+  checker: string | null;
+  first_checker: string | null;
+  first_approved_at: string | null;
+  approved_at: string | null;
+  journal_entry_id: number | null;
+  created_at: string | null;
+};
+export type Paged<T> = { items: T[]; total: number; page: number; per_page: number };
 export type PayrollAccrual = {
   run_id: string;
   period: string;
