@@ -303,15 +303,6 @@ def test_failed_callback_is_retried_with_same_key(crm) -> None:
 
 
 def test_callback_fails_closed_without_key(monkeypatch) -> None:
-    monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "0")
-    monkeypatch.delenv("CRM_CLIENT_SECRET", raising=False)
-
-    with pytest.raises(RuntimeError, match="CRM_CLIENT_SECRET"):
-        callbacks._headers("CRM", "invoice:SO-1", "req-1")
-
-
-def test_callback_denies_unauthenticated_by_default(monkeypatch) -> None:
-    monkeypatch.delenv("CALLBACK_ALLOW_UNAUTHENTICATED", raising=False)
     monkeypatch.delenv("CRM_CLIENT_SECRET", raising=False)
 
     with pytest.raises(RuntimeError, match="CRM_CLIENT_SECRET"):

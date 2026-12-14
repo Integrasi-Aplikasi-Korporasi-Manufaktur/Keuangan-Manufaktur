@@ -22,6 +22,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/oauth/token":
+            payload = json.dumps({"access_token": "scm-token", "expires_in": 3600}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         self.server.requests.append(
             {"path": self.path, "headers": dict(self.headers), "body": body}
         )
@@ -40,6 +48,8 @@ def scm(monkeypatch):
     server.status = 200
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("SCM_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("SCM_CLIENT_ID", "keuangan")
+    monkeypatch.setenv("SCM_CLIENT_SECRET", "rahasia-scm")
     yield server
     server.shutdown()
     server.server_close()

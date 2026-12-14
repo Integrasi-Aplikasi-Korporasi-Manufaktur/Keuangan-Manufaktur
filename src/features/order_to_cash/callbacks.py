@@ -71,19 +71,14 @@ def _partner_token(target: str) -> str | None:
     return token
 
 
-def _allow_unauth() -> bool:
-    return os.environ.get("CALLBACK_ALLOW_UNAUTHENTICATED", "0") == "1"
-
-
 def _headers(target: str, key: str, request_id: str) -> dict[str, str]:
     headers = {"Idempotency-Key": key, "X-Request-ID": request_id}
     if target not in PARTNERS:
         return headers
     token = _partner_token(target)
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    elif not _allow_unauth():
+    if not token:
         raise RuntimeError(f"{PARTNERS[target][1]} belum diisi")
+    headers["Authorization"] = f"Bearer {token}"
     return headers
 
 

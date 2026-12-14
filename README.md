@@ -70,8 +70,7 @@ npm run dev:all    # backend :8000 + frontend :5173
 | `SCM_BASE_URL` | `http://127.0.0.1:9001` | Base URL callback status vendor bill dan vendor debit note ke SCM |
 | `HRM_BASE_URL` | `http://127.0.0.1:5000` | Base URL callback `PaymentStatus` payroll ke HRM |
 | `HRM_CLIENT_ID` / `HRM_CLIENT_SECRET` | `kel2_keuangan` / `secret-kel2-keuangan` | Kredensial OAuth demo untuk callback ke HRM |
-| `CRM_API_KEY` / `SCM_API_KEY` | `finance-dev-key` / `secret-scm-demo` | Kunci callback ke CRM/SCM; `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM |
-| `CALLBACK_ALLOW_UNAUTHENTICATED` | `0` | Hanya `1` yang mengizinkan callback tanpa key; nilai demo eksplisit di `.env.example` |
+| `CRM_CLIENT_ID` / `CRM_CLIENT_SECRET`, `SCM_CLIENT_ID` / `SCM_CLIENT_SECRET` | `keuangan` / (kosong) | Kredensial OAuth client_credentials untuk callback/integrasi ke CRM/SCM; secret sesuai registrasi client `keuangan` di repo tujuan |
 
 Tanpa `.env`, Compose memakai default yang sama; `npm run dev:backend` membutuhkan `.env` karena membaca `DATABASE_URL` dari sana.
 
@@ -202,7 +201,7 @@ docker compose --profile dev run --rm -T api-dev uv run alembic revision -m "tam
 ```bash
 TOKEN=$(curl -sS -X POST http://127.0.0.1:8000/oauth/token \
   -H 'Content-Type: application/json' \
-  -d '{"client_id":"fin-demo","client_secret":"demo"}' \
+  -d '{"client_id":"fin-demo","client_secret":"demo","grant_type":"client_credentials"}' \
   | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
 ```
 
@@ -329,17 +328,7 @@ Dashboard di `:8000` menyajikan `web/dist` dari image, bukan sumber Vite. Saat m
 
 ### API endpoint
 
-Semua endpoint bisnis menerima `Authorization: Bearer <token>` atau `X-API-Key`. Token ditukar lewat `POST /oauth/token` dengan client demo; scope per divisi: `ar:write` (CRM), `ap:write` (SCM), `payroll:write` (HRM), `internal:write` (Keuangan), `dashboard:read` (dashboard). Kontrak kanonik lintas divisi ada di `../proposal-divisi/API-CONTRACT.md`.
-
-API key masuk disimpan sebagai hash di tabel `api_keys` dan dibuat sekali dengan:
-
-```bash
-docker compose run --rm -T api python scripts/manage_api_key.py create \
-  --name keuangan \
-  --scopes dashboard:read,ar:write,ap:write,payroll:write,internal:write
-```
-
-Plaintext key hanya dicetak sekali. `list` dan `revoke` tersedia di skrip yang sama.
+Semua endpoint bisnis menerima `Authorization: Bearer <token>`. Token ditukar lewat `POST /oauth/token` dengan `grant_type: "client_credentials"` dan client demo; scope per divisi: `ar:write` (CRM), `ap:write` (SCM), `payroll:write` (HRM), `internal:write` (Keuangan), `dashboard:read` (dashboard). Kontrak kanonik lintas divisi ada di `../proposal-divisi/API-CONTRACT.md`. Client inbound terdaftar di tabel `api_clients` (secret hanya disimpan sebagai hash scrypt; seed demo lewat migrasi Alembic).
 
 #### Katalog endpoint dan payload
 
@@ -651,14 +640,14 @@ Gagal: `503 DATABASE_UNAVAILABLE`.
 ###### `POST /oauth/token`
 
 ```json
-{"client_id":"fin-demo","client_secret":"demo"}
+{"client_id":"fin-demo","client_secret":"demo","grant_type":"client_credentials"}
 ```
 
 ```json
 {"access_token":"…","token_type":"Bearer","expires_in":3600,"scope":"dashboard:read,internal:write,ar:write,ap:write,payroll:write"}
 ```
 
-Gagal: `401 UNAUTHORIZED`.
+Gagal: `400 PAYLOAD_INVALID` bila `grant_type` bukan `client_credentials`; `401 UNAUTHORIZED` bila client/secret salah.
 
 ###### `GET /v1/dashboard`
 
@@ -760,14 +749,14 @@ Callback dikirim setelah approval pembayaran atau posting dokumen, dengan key as
 
 | Tujuan | Method dan path | Auth | Idempotency-Key | Payload |
 |---|---|---|---|---|
-| CRM | POST `/api/v1/external/invoices/{invoice_no}/payment-callback` | `X-API-Key: $CRM_API_KEY` | `invoice:{sales_order_id}:created` saat invoice terbit, `invoice:{sales_order_id}:payment:{payment_id}` saat pelunasan | `invoice_no`, `sales_order_id`, `status` (`UNPAID`/`PARTIAL`/`PAID`), `paid_minor`, `outstanding_minor`, `currency` |
-| CRM | PATCH `/sales-orders/{sales_order_id}/status` | `X-API-Key: $CRM_API_KEY` | `sales-order-status:{sales_order_id}` | `status` (`COMPLETED`) |
+| CRM | POST `/api/v1/external/invoices/{invoice_no}/payment-callback` | `Authorization: Bearer <token OAuth client keuangan>` | `invoice:{sales_order_id}:created` saat invoice terbit, `invoice:{sales_order_id}:payment:{payment_id}` saat pelunasan | `invoice_no`, `sales_order_id`, `status` (`UNPAID`/`PARTIAL`/`PAID`), `paid_minor`, `outstanding_minor`, `currency` |
+| CRM | PATCH `/sales-orders/{sales_order_id}/status` | `Authorization: Bearer <token OAuth client keuangan>` | `sales-order-status:{sales_order_id}` | `status` (`COMPLETED`) |
 | HRM | POST `/api/v1/external/payroll/{run_id}/payment-callback` | Bearer OAuth client `kel2_keuangan` | `payroll-payment:{payment_id}` | `payment_status` (`UNPAID`/`PAID`), `finance_ref`, `amount_minor`, `currency`, `note` |
-| SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer $SCM_API_KEY` | `vendor-bill:{bill_no}:created` saat bill dibuat, `vendor-bill:{bill_no}:payment:{payment_id}` saat pelunasan | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
-| SCM | POST `/api/v1/external/vendor-debit-notes/{debit_note_no}` | `Authorization: Bearer $SCM_API_KEY` | `vendor-debit-note:{complaint_id}` | `lot_no`, `supplier_code`, `amount_minor`, `currency` |
+| SCM | POST `/api/v1/external/vendor-bills/{bill_no}/status` | `Authorization: Bearer <token OAuth client keuangan>` | `vendor-bill:{bill_no}:created` saat bill dibuat, `vendor-bill:{bill_no}:payment:{payment_id}` saat pelunasan | `bill_no`, `status` (`UNPAID`/`PAID`), `payable_minor`, `currency` |
+| SCM | POST `/api/v1/external/vendor-debit-notes/{debit_note_no}` | `Authorization: Bearer <token OAuth client keuangan>` | `vendor-debit-note:{complaint_id}` | `lot_no`, `supplier_code`, `amount_minor`, `currency` |
 | CRM, HRM, SCM | POST `/api/v1/external/approvals/{approval_id}` | sama dengan baris mitra di atas | `approval:{approval_id}:{status}` | `approval_id`, `kind`, `reference`, `status` (`APPROVED`/`REJECTED`), `reason`, `decided_by`, `decided_at`, `result` |
 
-`{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. PATCH `COMPLETED` diantrekan setiap invoice mencapai `PAID` (approval pembayaran atau DP yang menutup seluruh tagihan), setelah payment-callback. CRM hanya menerima `SHIPPED → COMPLETED` dan menolak `409` bila invoice belum tercatat di CRM; antrean me-retry sampai berhasil. `CRM_API_KEY` harus sama dengan `CRM_KEY_FOR_FINANCE` di CRM supaya PATCH dikenali sebagai modul `FINANCE`. Dengan `CALLBACK_ALLOW_UNAUTHENTICATED=0`, callback tanpa kredensial tidak dikirim dan tetap `PENDING` dengan `last_error`.
+`{run_id}`, `payroll_run_id`, dan `batch_code` adalah nilai batch payroll yang sama. PATCH `COMPLETED` diantrekan setiap invoice mencapai `PAID` (approval pembayaran atau DP yang menutup seluruh tagihan), setelah payment-callback. CRM hanya menerima `SHIPPED → COMPLETED` dan menolak `409` bila invoice belum tercatat di CRM; antrean me-retry sampai berhasil. PATCH dikenali sebagai modul `FINANCE` lewat client OAuth `keuangan` di CRM. Callback tanpa kredensial yang valid tidak dikirim dan tetap `PENDING` dengan `last_error`.
 
 #### Status boundary
 
@@ -826,7 +815,6 @@ migrations/versions/        # revisi Alembic (satu-satunya jalur skema)
 tests/                      # seam HTTP, paritas OpenAPI, auth, dashboard
 web/                        # Vue 3 + Vite + TypeScript + Playwright
 examples/api_demo.py        # demo HTTP ke API berjalan
-scripts/manage_api_key.py   # buat/daftar/cabut API key masuk
 deploy/initdb/              # pembuatan database test
 compose.yaml                # PostgreSQL 18 + API; profil dev: api-dev
 compose.host.yaml           # overlay loopback database untuk backend host

@@ -92,9 +92,7 @@ Keuangan sebagai proses host.
 Jalankan script:
 
 ```bash
-export DATABASE_URL=...   # sama dengan env API Keuangan, untuk membuat checker
-KEY=$(uv run python scripts/manage_api_key.py create --name checker --scopes internal:write | tail -1)
-CHECKER_API_KEY="$KEY" uv run --with requests python scripts/e2e_live.py
+uv run --with requests python scripts/e2e_live.py
 ```
 
 Script membuat pelanggan, SO, komplain, manpower, dan lembur baru pada setiap
@@ -116,12 +114,11 @@ HRM uvicorn). Bedanya hanya alamat dan kunci:
    di CRM, serta partner base_url di HRM (keuangan/crm/scm) menunjuk device
    masing-masing. Client OAuth dan secret mengikuti tabel peta kunci;
    khusus partner Keuangan di HRM memakai client `hrm-kel12` secret `demo`.
-3. Buat API key checker di device Keuangan (`manage_api_key.py create`),
-   export nilainya sebagai `CHECKER_API_KEY` di device yang menjalankan script.
+3. Checker pembayaran memakai token OAuth client `fin-checker` (secret demo `demo`).
 4. Cek health empat alamat, lalu dari satu device mana pun:
 
 ```bash
-CRM_URL=http://IP-CRM:8001 SCM_URL=http://IP-SCM:9001 HRM_URL=http://IP-HRM:5000 FINANCE_URL=http://IP-KEUANGAN:8000 CHECKER_API_KEY=... uv run --with requests python scripts/e2e_live.py
+CRM_URL=http://IP-CRM:8001 SCM_URL=http://IP-SCM:9001 HRM_URL=http://IP-HRM:5000 FINANCE_URL=http://IP-KEUANGAN:8000 uv run --with requests python scripts/e2e_live.py
 ```
 
 Mode ini belum dijalankan saat runbook ditulis; yang terverifikasi adalah

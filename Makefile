@@ -35,7 +35,7 @@ health: ## Cek /healthz
 
 token: ## Cetak token fin-demo
 	@curl -fsS -X POST $(API)/oauth/token -H 'Content-Type: application/json' \
-		-d '{"client_id":"fin-demo","client_secret":"demo"}' \
+		-d '{"client_id":"fin-demo","client_secret":"demo","grant_type":"client_credentials"}' \
 		| sed -E 's/.*"access_token":"([^"]+)".*/\1/'
 
 test: ## pytest di dalam Compose terhadap keuangan_test

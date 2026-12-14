@@ -79,6 +79,27 @@ def custom_openapi() -> dict:
     if app.openapi_schema:
         return app.openapi_schema
     schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})[
+        "OAuth2ClientCredentials"
+    ] = {
+        "type": "oauth2",
+        "flows": {
+            "clientCredentials": {
+                "tokenUrl": "/oauth/token",
+                "scopes": {
+                    "dashboard:read": "Baca dashboard dan antrean persetujuan",
+                    "ar:write": "Tulis invoice, credit note, dan pembayaran (CRM)",
+                    "ap:write": "Tulis vendor bill dan procurement (SCM)",
+                    "payroll:write": "Tulis payroll accrual (HRM)",
+                    "internal:write": "Operasi internal Keuangan (checker)",
+                },
+            }
+        },
+    }
+    for path, operations in schema["paths"].items():
+        if path.startswith("/v1/") and path != "/v1/approvals/stream":
+            for operation in operations.values():
+                operation["security"] = [{"OAuth2ClientCredentials": []}]
     for path, operations in schema["paths"].items():
         for operation in operations.values():
             responses = operation.get("responses", {})
@@ -102,7 +123,7 @@ app.openapi = custom_openapi
 class TokenRequest(BaseModel):
     client_id: str
     client_secret: str
-    grant_type: str = ""
+    grant_type: str
 
 
 @app.get("/healthz", responses={503: {"description": "PostgreSQL tidak dapat dijangkau"}})
@@ -123,7 +144,7 @@ def healthz() -> dict[str, str]:
     },
 )
 def token(body: TokenRequest) -> dict[str, object]:
-    if body.grant_type not in ("", "client_credentials"):
+    if body.grant_type != "client_credentials":
         raise ApiError(400, "PAYLOAD_INVALID", "grant_type harus client_credentials")
     return auth.issue_token(body.client_id, body.client_secret)
 

@@ -32,7 +32,7 @@ def clean_tables() -> None:
                 " material_consumptions, vendor_bills, budget_reservations, callback_attempts,"
                 " payments, period_closes, credit_notes, customer_advances, idempotency_keys,"
                 " invoice_items, invoices, journal_lines, journal_entries, audit_events,"
-                " api_keys, api_tokens, scm_goods_receipts, scm_purchase_orders"
+                " api_tokens, scm_goods_receipts, scm_purchase_orders"
                 " RESTART IDENTITY CASCADE"
             )
         )
