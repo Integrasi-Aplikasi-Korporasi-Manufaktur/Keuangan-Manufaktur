@@ -256,6 +256,14 @@ def create_vendor_debit_note(
 ) -> JSONResponse:
     key = idempotency.require_key(idempotency_key)
     payload, payload_hash = _payload(body)
+    # Cek prasyarat sebelum gerbang: permintaan tanpa credit note CRM tidak boleh masuk antrean.
+    total = repository.credit_note_total(payload["complaint_id"])
+    if total is None:
+        raise ApiError(
+            422,
+            "COMPLAINT_NOT_APPROVED",
+            f"Komplain {payload['complaint_id']} belum punya credit note CRM",
+        )
     return _gated(
         "VENDOR_DEBIT_NOTE",
         repository.post_vendor_debit_note,
@@ -265,7 +273,7 @@ def create_vendor_debit_note(
         actor=client.client_id,
         request_id=request.state.request_id,
         reference=payload["complaint_id"],
-        amount_minor=None,
+        amount_minor=total,
     )
 
 

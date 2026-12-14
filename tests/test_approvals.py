@@ -249,6 +249,47 @@ def test_business_error_on_approve_keeps_request_pending(crm) -> None:
     assert client.get(f"/v1/approvals/{second}", headers=bearer("fin-demo")).json()["status"] == "PENDING"
 
 
+def test_vendor_debit_note_without_credit_note_rejected_before_queue(monkeypatch) -> None:
+    monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "VENDOR_DEBIT_NOTE")
+    body = {
+        "complaint_id": "CMP-APR-VDN",
+        "supplier_code": "SUP-001",
+        "lot_no": "LOT-APR-VDN",
+        "issued_on": "2026-11-25",
+        "currency": "IDR",
+    }
+    url = "/v1/vendor-debit-notes"
+    headers = {**bearer("scm-kel8"), "Idempotency-Key": "vendor-debit-note:CMP-APR-VDN"}
+
+    rejected = client.post(url, json=body, headers=headers)
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "COMPLAINT_NOT_APPROVED"
+    assert scalar("SELECT count(*) FROM approval_requests") == 0
+
+    invoice = client.post(
+        "/v1/invoices",
+        json={**INVOICE, "sales_order_id": "SO-APR-VDN"},
+        headers={**bearer("crm-kel7"), "Idempotency-Key": "invoice:SO-APR-VDN"},
+    )
+    assert invoice.status_code == 201, invoice.text
+    note = client.post(
+        "/v1/credit-notes",
+        json={
+            "complaint_id": "CMP-APR-VDN",
+            "invoice_no": invoice.json()["invoice_no"],
+            "issued_on": "2026-11-25",
+            "amount_minor": 1_000_000,
+        },
+        headers={**bearer("crm-kel7"), "Idempotency-Key": "credit-note:CMP-APR-VDN"},
+    )
+    assert note.status_code == 201, note.text
+
+    queued = client.post(url, json=body, headers=headers)
+    assert queued.status_code == 202, queued.text
+    assert queued.json()["amount_minor"] == note.json()["total_minor"]
+    assert scalar("SELECT count(*) FROM approval_requests WHERE kind = 'VENDOR_DEBIT_NOTE'") == 1
+
+
 def test_switch_off_posts_directly(monkeypatch) -> None:
     monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "VENDOR_BILL")
     direct = request_invoice()
