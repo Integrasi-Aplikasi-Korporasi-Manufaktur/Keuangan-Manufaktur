@@ -1,12 +1,16 @@
 # Keuangan Manufaktur
 
-Modul keuangan dalam simulasi integrasi empat sistem di PT Panata Jaya Mandiri. Istilah di sini dipakai bersama oleh kontrak API dan laporan.
+Modul keuangan dalam simulasi integrasi empat sistem di PT. Panata Jaya Mandiri. Istilah di sini dipakai bersama oleh kontrak API dan laporan.
 
 ## Istilah
 
 **BudgetReservation**:
 Komitmen anggaran gaji yang disetujui Keuangan sebelum rekrutmen dimulai dan dilepas saat `PayrollAccrual` diposting.
 _Avoid_: persetujuan anggaran, approval anggaran
+
+**BudgetPeriod**:
+Pagu anggaran satu cost center pada satu `period` (`YYYY-MM`); sisa = pagu − reservasi yang belum dirilis (`released_at IS NULL`), dan reservasi yang sudah rilis tidak mengurangi sisa.
+_Avoid_: anggaran tahunan, budget global
 
 **MaterialBudgetReservation**:
 Komitmen anggaran bahan baku yang dibentuk saat PO dibuat dan dilepas saat utang vendor diakui.

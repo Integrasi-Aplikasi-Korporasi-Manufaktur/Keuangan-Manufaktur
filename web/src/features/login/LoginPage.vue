@@ -34,20 +34,10 @@ async function login() {
       <div class="login-card">
         <section class="login-form" aria-label="Masuk dashboard">
           <div class="brand">
-            <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
-              <circle cx="20" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="2.6" />
-              <circle cx="20" cy="20" r="3" fill="currentColor" />
-              <g stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-                <path d="M20 3v6M20 31v6M3 20h6M31 20h6M8 8l4.2 4.2M27.8 27.8L32 32M32 8l-4.2 4.2M12.2 27.8L8 32" />
-              </g>
-            </svg>
-            <div class="brandtext">
-              <b>Panata Jaya</b>
-              <span>Divisi Keuangan</span>
-            </div>
+            <img class="wordmark wordmark-login" src="../../assets/img/pjm.webp" alt="PT. Panata Jaya Mandiri" />
           </div>
 
-          <p class="org">PT Panata Jaya Mandiri</p>
+          <p class="org">PT. Panata Jaya Mandiri · Divisi Keuangan</p>
           <h1>Keuangan</h1>
           <h2>Masuk</h2>
           <p class="lead">Token demo per divisi. Secret bawaan <code>demo</code>.</p>
@@ -96,8 +86,7 @@ async function login() {
           target="_blank"
           rel="noreferrer"
           >Shixart1985</a
-        >, CC BY 2.0, Wikimedia Commons. Ilustrasi, bukan aset PT Panata Jaya Mandiri. Ikon gear digambar
-        untuk proyek ini.
+        >, CC BY 2.0, Wikimedia Commons. Ilustrasi, bukan aset PT. Panata Jaya Mandiri.
       </p>
     </footer>
   </main>

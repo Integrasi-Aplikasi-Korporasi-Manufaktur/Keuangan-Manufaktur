@@ -13,8 +13,8 @@ const bills = computed(() => dashboard.data?.payables.bills);
 const billPager = usePager(bills);
 
 const billedTotal = computed(() => (bills.value ?? []).reduce((sum, bill) => sum + bill.payable_minor, 0));
-const partlyPaid = computed(
-  () => (bills.value ?? []).filter((bill) => bill.paid_minor > 0 && bill.outstanding_minor > 0).length,
+const aged = computed(
+  () => (bills.value ?? []).filter((bill) => bill.age_days > 30 && bill.outstanding_minor > 0).length,
 );
 </script>
 
@@ -34,8 +34,8 @@ const partlyPaid = computed(
         <b>Rp {{ format(billedTotal) }}</b>
       </div>
       <div class="stat">
-        <span>Dibayar sebagian</span>
-        <b>{{ partlyPaid }}</b>
+        <span>Umur lebih dari 30 hari</span>
+        <b>{{ aged }}</b>
       </div>
     </section>
 
@@ -59,6 +59,7 @@ const partlyPaid = computed(
             <thead>
               <tr>
                 <th scope="col">Tagihan</th>
+                <th scope="col" class="num">Umur</th>
                 <th scope="col" class="num">Nilai</th>
                 <th scope="col" class="num">Dibayar</th>
                 <th scope="col" class="num">Sisa</th>
@@ -71,6 +72,7 @@ const partlyPaid = computed(
                   <span class="strong">{{ bill.bill_no }}</span>
                   <div class="muted small">PO {{ bill.po_code }} · {{ bill.bill_date }}</div>
                 </td>
+                <td class="num muted">{{ bill.age_days }} hari</td>
                 <td class="num">{{ format(bill.payable_minor) }}</td>
                 <td class="num muted">{{ format(bill.paid_minor) }}</td>
                 <td class="num strong">{{ format(bill.outstanding_minor) }}</td>

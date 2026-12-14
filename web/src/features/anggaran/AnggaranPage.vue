@@ -3,82 +3,148 @@ import { computed } from "vue";
 
 import QueryFilters from "../../components/QueryFilters.vue";
 import StatusBadge from "../../components/StatusBadge.vue";
-import TablePager from "../../components/TablePager.vue";
 import { format } from "../../format";
 import { dashboard } from "../../store";
-import { usePager } from "../../usePager";
 
-const budgets = computed(() =>
-  Object.entries(dashboard.data?.budgets ?? {})
-    .map(([costCenter, remaining]) => ({ costCenter, remaining }))
-    .sort((a, b) => b.remaining - a.remaining),
+const rows = computed(() => dashboard.data?.budget_periods ?? []);
+const period = computed(() => dashboard.data?.period ?? "");
+
+const currentRows = computed(() => rows.value.filter((row) => row.period === period.value));
+const pagu = computed(() => currentRows.value.reduce((sum, row) => sum + row.total_minor, 0));
+const committed = computed(() => currentRows.value.reduce((sum, row) => sum + row.committed_minor, 0));
+const remaining = computed(() => currentRows.value.reduce((sum, row) => sum + row.remaining_minor, 0));
+
+const reservations = computed(() => dashboard.data?.budget_reservations ?? []);
+const activeReservations = computed(() => reservations.value.filter((row) => row.released_at === null));
+const releasedMinor = computed(() =>
+  reservations.value
+    .filter((row) => row.released_at !== null)
+    .reduce((sum, row) => sum + row.amount_minor, 0),
 );
-const budgetPager = usePager(budgets);
-const largest = computed(() => Math.max(1, ...budgets.value.map((row) => row.remaining)));
 
-const accruals = computed(() => dashboard.data?.payroll.accruals);
-const payrollPager = usePager(accruals);
+const accruals = computed(() => dashboard.data?.payroll.accruals ?? []);
+const payrollOutstanding = computed(() =>
+  accruals.value.reduce((sum, row) => sum + row.total_minor - row.paid_minor, 0),
+);
+const taxOutstanding = computed(() =>
+  accruals.value.reduce(
+    (sum, row) =>
+      sum +
+      (row.pph21_minor - row.paid_pph21_minor) +
+      (row.bpjs_minor - row.paid_bpjs_minor),
+    0,
+  ),
+);
+
+const share = (value: number, total: number) => (total > 0 ? Math.min(100, (value / total) * 100) : 0);
+const source = (kind: string) => (kind === "SALARY" ? "Gaji HRM" : kind === "MATERIAL" ? "Bahan SCM" : kind);
 </script>
 
 <template>
   <QueryFilters :fields="[{ key: 'period', label: 'Periode', placeholder: 'YYYY-MM' }]" />
 
   <template v-if="dashboard.data">
-    <section class="stats" aria-label="Ringkasan anggaran dan payroll">
+    <section class="stats" aria-label="Anggaran periode berjalan">
       <div class="stat">
-        <span>Anggaran tersisa</span>
-        <b>Rp {{ format(dashboard.data.summary.budget_remaining_minor) }}</b>
+        <span>Pagu {{ period }}</span>
+        <b>Rp {{ format(pagu) }}</b>
       </div>
       <div class="stat">
-        <span>Cost center</span>
-        <b>{{ budgetPager.total.value }}</b>
+        <span>Terikat reservasi</span>
+        <b>Rp {{ format(committed) }}</b>
+      </div>
+      <div class="stat">
+        <span>Sisa</span>
+        <b>Rp {{ format(remaining) }}</b>
       </div>
       <div class="stat">
         <span>Payroll belum dibayar</span>
-        <b>Rp {{ format(dashboard.data.payroll.outstanding_minor) }}</b>
-      </div>
-      <div class="stat">
-        <span>Run payroll</span>
-        <b>{{ payrollPager.total.value }}</b>
+        <b>Rp {{ format(payrollOutstanding) }}</b>
       </div>
     </section>
 
     <section class="panel" aria-labelledby="anggaran-title">
       <header class="panel-head">
         <div>
-          <h2 id="anggaran-title">Anggaran per cost center</h2>
-          <p class="panel-sub">Sisa setelah reservasi gaji dari HRM dan reservasi bahan dari SCM.</p>
+          <h2 id="anggaran-title">Anggaran per cost center dan periode</h2>
+          <p class="panel-sub">
+            Sisa = pagu − reservasi yang masih aktif. Reservasi yang sudah dirilis tetap tercatat dan tidak mengurangi sisa.
+          </p>
         </div>
-        <span class="count">{{ budgetPager.total.value }} cost center</span>
+        <span class="count">{{ rows.length }} baris</span>
       </header>
-      <p v-if="budgetPager.total.value === 0" class="panel-empty">Belum ada anggaran pada periode ini.</p>
+      <p v-if="rows.length === 0" class="panel-empty">Belum ada anggaran pada periode ini.</p>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Cost center</th>
+              <th scope="col" class="num">Pagu</th>
+              <th scope="col" class="num">Terikat</th>
+              <th scope="col" class="num">Sisa</th>
+              <th scope="col" class="track-col">Pemakaian pagu</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="`${row.cost_center}-${row.period}`">
+              <td class="nowrap">
+                <span class="strong">{{ row.cost_center }}</span>
+                <span class="sub">Periode {{ row.period }}</span>
+              </td>
+              <td class="num">{{ format(row.total_minor) }}</td>
+              <td class="num">{{ row.committed_minor === 0 ? "–" : format(row.committed_minor) }}</td>
+              <td class="num strong">{{ format(row.remaining_minor) }}</td>
+              <td class="track-col">
+                <span
+                  class="track"
+                  :aria-label="`Terikat Rp ${format(row.committed_minor)} dari pagu Rp ${format(row.total_minor)}`"
+                >
+                  <span :style="{ width: `${share(row.committed_minor, row.total_minor)}%` }"></span>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="reservasi-title">
+      <header class="panel-head">
+        <div>
+          <h2 id="reservasi-title">Reservasi anggaran</h2>
+          <p class="panel-sub">
+            Permintaan gaji dari HRM dan bahan dari SCM yang mengikat pagu. Yang dirilis saat tiga arah cocok atau konsumsi diakui: Rp {{ format(releasedMinor) }}.
+          </p>
+        </div>
+        <span class="count">{{ activeReservations.length }} aktif · {{ reservations.length - activeReservations.length }} rilis</span>
+      </header>
+      <p v-if="reservations.length === 0" class="panel-empty">Belum ada reservasi pada periode ini.</p>
       <template v-else>
-        <div class="table-wrap">
+        <div v-if="activeReservations.length === 0" class="panel-empty">
+          Semua reservasi sudah dirilis. Sisa anggaran kembali penuh sampai ada permintaan baru.
+        </div>
+        <div v-else class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th scope="col">Cost center</th>
-                <th scope="col" class="bar-col">Proporsi</th>
-                <th scope="col" class="num">Sisa anggaran</th>
+                <th scope="col">Referensi</th>
+                <th scope="col">Sumber</th>
+                <th scope="col">Periode</th>
+                <th scope="col" class="num">Nominal</th>
+                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in budgetPager.rows.value" :key="row.costCenter">
-                <td class="nowrap strong">{{ row.costCenter }}</td>
-                <td class="bar-col">
-                  <span class="meter" aria-hidden="true"><span :style="{ width: `${(row.remaining / largest) * 100}%` }"></span></span>
-                </td>
-                <td class="num strong">{{ format(row.remaining) }}</td>
+              <tr v-for="row in activeReservations" :key="`${row.kind}-${row.external_ref}`">
+                <td class="nowrap strong">{{ row.external_ref }}</td>
+                <td class="muted">{{ source(row.kind) }} · {{ row.cost_center }}</td>
+                <td class="nowrap muted">{{ row.period }}</td>
+                <td class="num strong">{{ format(row.amount_minor) }}</td>
+                <td><StatusBadge :code="row.status" /></td>
               </tr>
             </tbody>
           </table>
         </div>
-        <TablePager
-          :page="budgetPager.page.value"
-          :pages="budgetPager.pages.value"
-          :total="budgetPager.total.value"
-          @update:page="budgetPager.page.value = $event"
-        />
       </template>
     </section>
 
@@ -86,45 +152,43 @@ const payrollPager = usePager(accruals);
       <header class="panel-head">
         <div>
           <h2 id="payroll-title">Payroll</h2>
-          <p class="panel-sub">Payroll accrual dari HRM. Total adalah gaji bersih; PPh 21 dan BPJS dicatat sebagai utang terpisah.</p>
+          <p class="panel-sub">
+            Payroll accrual dari HRM. PPh 21 dan BPJS menjadi utang sampai disetor: Rp {{ format(taxOutstanding) }} belum disetor.
+          </p>
         </div>
-        <span class="count">{{ payrollPager.total.value }} run</span>
+        <span class="count">{{ accruals.length }} run</span>
       </header>
-      <p v-if="payrollPager.total.value === 0" class="panel-empty">Belum ada payroll pada periode ini.</p>
-      <template v-else>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Run</th>
-                <th scope="col">Periode</th>
-                <th scope="col" class="num">Gaji bersih</th>
-                <th scope="col" class="num">Dibayar</th>
-                <th scope="col" class="num">Sisa</th>
-                <th scope="col">Jurnal</th>
-                <th scope="col">Pembayaran</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in payrollPager.rows.value" :key="row.run_id">
-                <td class="nowrap strong">{{ row.run_id }}</td>
-                <td class="nowrap muted">{{ row.period }}</td>
-                <td class="num">{{ format(row.total_minor) }}</td>
-                <td class="num muted">{{ format(row.paid_minor) }}</td>
-                <td class="num strong">{{ format(row.total_minor - row.paid_minor) }}</td>
-                <td><StatusBadge :code="row.status" /></td>
-                <td><StatusBadge :code="row.payment_status" /></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <TablePager
-          :page="payrollPager.page.value"
-          :pages="payrollPager.pages.value"
-          :total="payrollPager.total.value"
-          @update:page="payrollPager.page.value = $event"
-        />
-      </template>
+      <p v-if="accruals.length === 0" class="panel-empty">Belum ada payroll pada periode ini.</p>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Run</th>
+              <th scope="col" class="num">Gross</th>
+              <th scope="col" class="num">PPh 21 + BPJS</th>
+              <th scope="col" class="num">Gaji bersih</th>
+              <th scope="col" class="num">Dibayar</th>
+              <th scope="col" class="num">Sisa</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in accruals" :key="row.run_id">
+              <td class="nowrap">
+                <span class="strong">{{ row.run_id }}</span>
+                <span class="sub">Periode {{ row.period }} · <StatusBadge :code="row.status" /></span>
+              </td>
+              <td class="num">{{ format(row.gross_minor) }}</td>
+              <td class="num">
+                {{ format(row.pph21_minor + row.bpjs_minor) }}
+                <span class="sub">Belum disetor Rp {{ format(row.pph21_minor + row.bpjs_minor - row.paid_pph21_minor - row.paid_bpjs_minor) }}</span>
+              </td>
+              <td class="num">{{ format(row.total_minor) }}</td>
+              <td class="num muted">{{ format(row.paid_minor) }}</td>
+              <td class="num strong">{{ format(row.total_minor - row.paid_minor) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </template>
 </template>

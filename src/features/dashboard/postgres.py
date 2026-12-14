@@ -53,11 +53,44 @@ def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
         ).all()
         payroll_rows = connection.execute(
             text(
-                "SELECT run_id, period, total_minor, paid_minor, status FROM payroll_accruals"
+                "SELECT run_id, period, total_minor, paid_minor, status, gross_minor,"
+                " pph21_minor, bpjs_minor, paid_pph21_minor, paid_bpjs_minor"
+                " FROM payroll_accruals"
                 + (" WHERE period = :period" if period is not None else "")
                 + " ORDER BY period DESC, id"
             ),
             {"period": period} if period is not None else {},
+        ).all()
+        advance_rows = connection.execute(
+            text(
+                "SELECT sales_order_id, customer_id, received_on, amount_minor,"
+                " remaining_minor, status FROM customer_advances"
+                " WHERE remaining_minor > 0 ORDER BY received_on, id"
+            )
+        ).all()
+        credit_note_rows = connection.execute(
+            text(
+                "SELECT complaint_id, total_minor, created_at FROM credit_notes"
+                " ORDER BY created_at DESC, id DESC"
+            )
+        ).all()
+        debit_note_rows = connection.execute(
+            text(
+                "SELECT debit_note_no, complaint_id, supplier_code, amount_minor, issued_on"
+                " FROM vendor_debit_notes ORDER BY issued_on DESC, debit_note_no DESC"
+            )
+        ).all()
+        production_rows = connection.execute(
+            text(
+                "SELECT order_code, amount_minor, recorded_on FROM production_costs"
+                " ORDER BY recorded_on DESC, order_code DESC"
+            )
+        ).all()
+        consumption_rows = connection.execute(
+            text(
+                "SELECT consumption_id, po_code, amount_minor, payable_minor, consumption_date"
+                " FROM material_consumptions ORDER BY consumption_date DESC, consumption_id DESC"
+            )
         ).all()
         period_status = connection.execute(
             text("SELECT status FROM period_closes WHERE period = :period"),
@@ -102,6 +135,7 @@ def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
             "bill_no": row.bill_no,
             "po_code": row.po_code,
             "bill_date": row.bill_date.isoformat(),
+            "age_days": (day - row.bill_date).days,
             "payable_minor": row.payable_minor,
             "paid_minor": row.paid_minor,
             "outstanding_minor": row.payable_minor - row.paid_minor,
@@ -129,9 +163,62 @@ def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
             "paid_minor": row.paid_minor,
             "status": row.status,
             "payment_status": "PAID" if row.paid_minor >= row.total_minor else "UNPAID",
+            "gross_minor": row.gross_minor,
+            "pph21_minor": row.pph21_minor,
+            "bpjs_minor": row.bpjs_minor,
+            "paid_pph21_minor": row.paid_pph21_minor,
+            "paid_bpjs_minor": row.paid_bpjs_minor,
         }
         for row in payroll_rows
     ]
+    advances = [
+        {
+            "sales_order_id": row.sales_order_id,
+            "customer_id": row.customer_id,
+            "received_on": row.received_on.isoformat(),
+            "amount_minor": row.amount_minor,
+            "remaining_minor": row.remaining_minor,
+            "status": row.status,
+        }
+        for row in advance_rows
+    ]
+    credit_notes = [
+        {
+            "complaint_id": row.complaint_id,
+            "total_minor": row.total_minor,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in credit_note_rows
+    ]
+    vendor_debit_notes = [
+        {
+            "debit_note_no": row.debit_note_no,
+            "complaint_id": row.complaint_id,
+            "supplier_code": row.supplier_code,
+            "amount_minor": row.amount_minor,
+            "issued_on": row.issued_on.isoformat(),
+        }
+        for row in debit_note_rows
+    ]
+    production_orders = [
+        {
+            "order_code": row.order_code,
+            "amount_minor": row.amount_minor,
+            "recorded_on": row.recorded_on.isoformat(),
+        }
+        for row in production_rows
+    ]
+    consumptions = [
+        {
+            "consumption_id": row.consumption_id,
+            "po_code": row.po_code,
+            "amount_minor": row.amount_minor,
+            "payable_minor": row.payable_minor,
+            "consumption_date": row.consumption_date.isoformat(),
+        }
+        for row in consumption_rows
+    ]
+    budget_detail = budget_repository.detail(period)
     budgets = budget_repository.report()
     receivables_minor = sum(buckets.values())
     payables_minor = sum(int(bill["outstanding_minor"]) for bill in bills)
@@ -161,6 +248,26 @@ def snapshot(*, period: str | None, as_of: str) -> dict[str, object]:
             "pending_minor": pending_minor,
         },
         "budgets": budgets,
+        "budget_periods": budget_detail["periods"],
+        "budget_reservations": budget_detail["reservations"],
+        "advances": {
+            "outstanding_minor": sum(int(item["remaining_minor"]) for item in advances),
+            "items": advances,
+        },
+        "credit_notes": {
+            "total_minor": sum(int(item["total_minor"]) for item in credit_notes),
+            "items": credit_notes,
+        },
+        "vendor_debit_notes": {
+            "total_minor": sum(int(item["amount_minor"]) for item in vendor_debit_notes),
+            "items": vendor_debit_notes,
+        },
+        "production": {
+            "costs_minor": sum(int(item["amount_minor"]) for item in production_orders),
+            "orders": production_orders,
+            "consumption_minor": sum(int(item["amount_minor"]) for item in consumptions),
+            "consumptions": consumptions,
+        },
         "payroll": {
             "accruals": payroll,
             "outstanding_minor": sum(

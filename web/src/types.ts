@@ -38,6 +38,7 @@ export type Bill = {
   bill_no: string;
   po_code: string;
   bill_date: string;
+  age_days: number;
   payable_minor: number;
   paid_minor: number;
   outstanding_minor: number;
@@ -97,6 +98,61 @@ export type PayrollAccrual = {
   paid_minor: number;
   status: string;
   payment_status: string;
+  gross_minor: number;
+  pph21_minor: number;
+  bpjs_minor: number;
+  paid_pph21_minor: number;
+  paid_bpjs_minor: number;
+};
+export type BudgetPeriod = {
+  cost_center: string;
+  period: string;
+  total_minor: number;
+  committed_minor: number;
+  released_minor: number;
+  remaining_minor: number;
+};
+export type BudgetReservation = {
+  external_ref: string;
+  kind: string;
+  cost_center: string;
+  period: string;
+  amount_minor: number;
+  status: string;
+  released_at: string | null;
+  created_at: string;
+};
+export type CustomerAdvance = {
+  sales_order_id: string;
+  customer_id: string;
+  received_on: string;
+  amount_minor: number;
+  remaining_minor: number;
+  status: string;
+};
+export type CreditNote = {
+  complaint_id: string;
+  total_minor: number;
+  created_at: string;
+};
+export type VendorDebitNote = {
+  debit_note_no: string;
+  complaint_id: string;
+  supplier_code: string;
+  amount_minor: number;
+  issued_on: string;
+};
+export type ProductionOrder = {
+  order_code: string;
+  amount_minor: number;
+  recorded_on: string;
+};
+export type MaterialConsumption = {
+  consumption_id: string;
+  po_code: string;
+  amount_minor: number;
+  payable_minor: number;
+  consumption_date: string;
 };
 export type Dashboard = {
   period: string;
@@ -106,6 +162,17 @@ export type Dashboard = {
   payables: { outstanding_minor: number; bills: Bill[] };
   payments: { pending: PendingPayment[]; pending_count: number; pending_minor: number };
   budgets: Record<string, number>;
+  budget_periods: BudgetPeriod[];
+  budget_reservations: BudgetReservation[];
+  advances: { outstanding_minor: number; items: CustomerAdvance[] };
+  credit_notes: { total_minor: number; items: CreditNote[] };
+  vendor_debit_notes: { total_minor: number; items: VendorDebitNote[] };
+  production: {
+    costs_minor: number;
+    orders: ProductionOrder[];
+    consumption_minor: number;
+    consumptions: MaterialConsumption[];
+  };
   payroll: { accruals: PayrollAccrual[]; outstanding_minor: number };
   journal: Entry[];
   audit: AuditEvent[];
