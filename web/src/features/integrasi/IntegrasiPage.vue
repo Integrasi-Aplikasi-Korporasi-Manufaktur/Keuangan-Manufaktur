@@ -147,8 +147,8 @@ const PARTNERS: Partner[] = [
         title: "Tagihan vendor",
         origin: "cermin",
         columns: [
-          { key: "bill_no", label: "Tagihan" },
-          { key: "po_code", label: "PO" },
+          { key: "bill_no", label: "Tagihan", nowrap: true },
+          { key: "po_code", label: "PO", nowrap: true },
           { key: "bill_date", label: "Tanggal", nowrap: true },
           { key: "payable_minor", label: "Nilai", money: true },
           { key: "paid_minor", label: "Dibayar", money: true },
