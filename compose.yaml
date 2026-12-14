@@ -27,9 +27,9 @@ services:
       HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
       HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
       CRM_CLIENT_ID: ${CRM_CLIENT_ID:-keuangan}
-      CRM_CLIENT_SECRET: ${CRM_CLIENT_SECRET:-}
+      CRM_CLIENT_SECRET: ${CRM_CLIENT_SECRET:-demo}
       SCM_CLIENT_ID: ${SCM_CLIENT_ID:-keuangan}
-      SCM_CLIENT_SECRET: ${SCM_CLIENT_SECRET:-}
+      SCM_CLIENT_SECRET: ${SCM_CLIENT_SECRET:-demo}
       MANUAL_APPROVAL_KINDS: ${MANUAL_APPROVAL_KINDS:-ALL}
     depends_on:
       db:
@@ -55,9 +55,9 @@ services:
       HRM_CLIENT_ID: ${HRM_CLIENT_ID:-kel2_keuangan}
       HRM_CLIENT_SECRET: ${HRM_CLIENT_SECRET:-secret-kel2-keuangan}
       CRM_CLIENT_ID: ${CRM_CLIENT_ID:-keuangan}
-      CRM_CLIENT_SECRET: ${CRM_CLIENT_SECRET:-}
+      CRM_CLIENT_SECRET: ${CRM_CLIENT_SECRET:-demo}
       SCM_CLIENT_ID: ${SCM_CLIENT_ID:-keuangan}
-      SCM_CLIENT_SECRET: ${SCM_CLIENT_SECRET:-}
+      SCM_CLIENT_SECRET: ${SCM_CLIENT_SECRET:-demo}
       MANUAL_APPROVAL_KINDS: ${MANUAL_APPROVAL_KINDS:-ALL}
     depends_on:
       db:
