@@ -165,9 +165,13 @@ def test_dashboard_shape_and_numbers() -> None:
     assert body["balance_sheet"]["total_liabilities_equity_minor"] == 300000000
     assert body["summary"]["cash_minor"] == 200000000
     assert body["summary"]["receivables_minor"] == 0
-    assert body["summary"]["budget_remaining_minor"] == 500000000
-    assert body["budget_periods"], "budget per periode harus terisi"
-    assert set(body["budget_periods"][0]) == {
+    # Jumlah semua periode: pagu 2026-11 dan pagu demo 2026-12 (migrasi 0022), masing-masing Rp500 juta.
+    assert body["summary"]["budget_remaining_minor"] == 1000000000
+    # budget_periods disaring per periode; 2026-01 tidak punya pagu, jadi bentuknya dicek tanpa filter.
+    assert body["budget_periods"] == []
+    all_periods = client.get("/v1/dashboard", headers=bearer("fin-demo")).json()["budget_periods"]
+    assert all_periods, "budget per periode harus terisi"
+    assert set(all_periods[0]) == {
         "cost_center",
         "period",
         "total_minor",
@@ -175,7 +179,7 @@ def test_dashboard_shape_and_numbers() -> None:
         "released_minor",
         "remaining_minor",
     }
-    for row in body["budget_periods"]:
+    for row in all_periods:
         assert row["remaining_minor"] == row["total_minor"] - row["committed_minor"]
     assert body["advances"]["outstanding_minor"] == sum(
         item["remaining_minor"] for item in body["advances"]["items"]
