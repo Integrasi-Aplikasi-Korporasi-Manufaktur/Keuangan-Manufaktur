@@ -33,7 +33,7 @@ def reserve(body: dict | None = None, headers: dict | None = None, key: str = "b
     )
 
 
-# Migrasi 0022 menambah pagu demo 2026-12, jadi sisa tanpa periode menjumlah dua periode; tes memakai 2026-11.
+# Migrasi 0022 dan 0023 menambah pagu demo 2026-12 dan 2027, jadi sisa tanpa periode menjumlah banyak periode; tes memakai 2026-11.
 def remaining(cost_center: str = "WH-01", headers: dict | None = None, period: str | None = "2026-11"):
     params = {"period": period} if period else None
     return client.get(
@@ -84,7 +84,7 @@ def test_hrm_payload_and_period_remaining() -> None:
     assert response.json()["amount_minor"] == 10_000_000
     assert remaining(period="2026-11").json()["remaining_minor"] == 290_000_000
     assert remaining(period="2026-11").json()["period"] == "2026-11"
-    missing_period = remaining(period="2027-01")
+    missing_period = remaining(period="2031-01")
     assert missing_period.status_code == 404
     assert missing_period.json()["error"]["code"] == "BUDGET_NOT_FOUND"
     assert client.get(
@@ -94,9 +94,11 @@ def test_hrm_payload_and_period_remaining() -> None:
     ).json()["budgets"] == {"CC-200": 200_000_000, "WH-01": 290_000_000}
     assert client.get(
         "/v1/reports/budget",
-        params={"period": "2027-01"},
+        params={"period": "2031-01"},
         headers=bearer("scm-kel8"),
     ).json()["budgets"] == {}
+    # Migrasi 0023 menyalin pagu 2026-12 ke seluruh 2027.
+    assert remaining(period="2027-12").json()["remaining_minor"] == 300_000_000
 
     mismatch = reserve(
         body={
@@ -177,8 +179,8 @@ def test_material_reservation_and_report() -> None:
     assert response.status_code == 201, response.text
     assert response.json()["remaining_minor"] == 0
     assert report.status_code == 200
-    # Tanpa periode, laporan menjumlah semua periode: 2026-11 ditambah pagu demo 2026-12 dari migrasi 0022.
-    assert report.json()["budgets"] == {"CC-200": 200_000_000, "WH-01": 600_000_000}
+    # Tanpa periode, laporan menjumlah semua periode: 2026-11, 2026-12, dan 2027 (migrasi 0022 dan 0023).
+    assert report.json()["budgets"] == {"CC-200": 2_600_000_000, "WH-01": 4_200_000_000}
     assert period_report.json()["budgets"] == {"CC-200": 0, "WH-01": 300_000_000}
 
 
