@@ -50,7 +50,7 @@ export const router = createRouter({
       component: UtangPage,
       meta: {
         title: "Utang vendor",
-        description: "Tagihan vendor dari SCM dan pembayaran yang menunggu persetujuan checker.",
+        description: "Tagihan vendor dari SCM yang lolos three-way match dan sisa utangnya.",
       },
     },
     {
