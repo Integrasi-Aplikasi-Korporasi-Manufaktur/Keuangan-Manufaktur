@@ -4,10 +4,12 @@ import { useRoute } from "vue-router";
 
 import { approvePayment, approveRequest, fetchApprovals, fetchCrmOrderItems, ProblemError, rejectRequest } from "../../api";
 import StatusBadge from "../../components/StatusBadge.vue";
+import TablePager from "../../components/TablePager.vue";
 import TabBar from "../../components/TabBar.vue";
 import { format, SECOND_APPROVER_THRESHOLD } from "../../format";
 import { paymentType } from "../../status";
 import { approvals, clearSession, dashboard, loadDashboard, refreshApprovalCount, session } from "../../store";
+import { usePager } from "../../usePager";
 import type { Approval, ApprovalList, ApprovalStatus, CrmOrderItem, PendingPayment, Problem } from "../../types";
 
 const route = useRoute();
@@ -63,7 +65,8 @@ async function load() {
   problem.value = null;
   try {
     const status: ApprovalStatus | undefined = tab.value === "menunggu" ? "PENDING" : undefined;
-    list.value = await fetchApprovals(session.token, status);
+    // Riwayat mengambil hingga 200 keputusan terbaru (batas API), lalu dipecah 10 per halaman.
+    list.value = await fetchApprovals(session.token, status, tab.value === "menunggu" ? undefined : 200);
     approvals.pending = list.value.counts.PENDING;
   } catch (error) {
     problem.value = toProblem(error);
@@ -83,12 +86,16 @@ onMounted(async () => {
 onUnmounted(() => events?.close());
 watch(tab, () => {
   notice.value = "";
+  historyPager.page.value = 1;
   void load();
 });
 
-const items = computed(() =>
+const filtered = computed(() =>
   (list.value?.items ?? []).filter((item) => (tab.value === "menunggu" ? item.status === "PENDING" : item.status !== "PENDING")),
 );
+// Riwayat: 10 keputusan terbaru per halaman. Menunggu tetap tampil semua agar tidak ada yang terlewat.
+const historyPager = usePager(filtered, 10);
+const items = computed(() => (tab.value === "riwayat" ? historyPager.rows.value : filtered.value));
 const payments = computed(() => dashboard.data?.payments.pending ?? []);
 
 async function approve(item: Approval) {
@@ -372,6 +379,14 @@ void refreshApprovalCount();
         </div>
       </li>
     </ul>
+    <TablePager
+      v-if="tab === 'riwayat'"
+      :page="historyPager.page.value"
+      :pages="historyPager.pages.value"
+      :total="historyPager.total.value"
+      :per-page="historyPager.size"
+      @update:page="historyPager.page.value = $event"
+    />
   </section>
 
   <section v-if="tab === 'menunggu'" class="panel" aria-labelledby="checker-title">

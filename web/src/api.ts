@@ -89,8 +89,13 @@ async function send<T>(token: string, path: string, init: RequestInit = {}): Pro
   return (await response.json()) as T;
 }
 
-export const fetchApprovals = (token: string, status?: ApprovalStatus) =>
-  send<ApprovalList>(token, `/v1/approvals${status ? `?status=${status}` : ""}`);
+export const fetchApprovals = (token: string, status?: ApprovalStatus, limit?: number) => {
+  const query = new URLSearchParams();
+  if (status) query.set("status", status);
+  if (limit) query.set("limit", String(limit));
+  const qs = query.toString();
+  return send<ApprovalList>(token, `/v1/approvals${qs ? `?${qs}` : ""}`);
+};
 
 export const approveRequest = (token: string, id: number) =>
   send<Approval>(token, `/v1/approvals/${id}/approve`, { method: "POST" });

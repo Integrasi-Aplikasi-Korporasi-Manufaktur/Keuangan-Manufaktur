@@ -1302,6 +1302,19 @@ tbody tr:hover td {
   font-weight: 600;
 }
 
+/* Warna per divisi mitra: HRM merah, SCM biru, CRM hijau. */
+.partner.hrm {
+  background: #b91c1c;
+}
+
+.partner.scm {
+  background: #1d4ed8;
+}
+
+.partner.crm {
+  background: #15803d;
+}
+
 .action-cell {
   text-align: right;
   white-space: nowrap;
