@@ -38,7 +38,7 @@ export async function requestToken(clientId: string, secret: string): Promise<st
   const response = await fetch("/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_id: clientId, client_secret: secret }),
+    body: JSON.stringify({ client_id: clientId, client_secret: secret, grant_type: "client_credentials" }),
   });
   await parseOrThrow(response);
   const body = (await response.json()) as { access_token: string };
