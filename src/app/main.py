@@ -102,6 +102,7 @@ app.openapi = custom_openapi
 class TokenRequest(BaseModel):
     client_id: str
     client_secret: str
+    grant_type: str = ""
 
 
 @app.get("/healthz", responses={503: {"description": "PostgreSQL tidak dapat dijangkau"}})
@@ -114,8 +115,16 @@ def healthz() -> dict[str, str]:
     return {"status": "ok", "database": "ok"}
 
 
-@app.post("/oauth/token", responses={401: {"description": "Client atau secret salah"}})
+@app.post(
+    "/oauth/token",
+    responses={
+        400: {"description": "grant_type tidak didukung"},
+        401: {"description": "Client atau secret salah"},
+    },
+)
 def token(body: TokenRequest) -> dict[str, object]:
+    if body.grant_type not in ("", "client_credentials"):
+        raise ApiError(400, "PAYLOAD_INVALID", "grant_type harus client_credentials")
     return auth.issue_token(body.client_id, body.client_secret)
 
 

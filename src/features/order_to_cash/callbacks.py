@@ -29,18 +29,34 @@ def hrm_base_url() -> str:
     return os.environ.get("HRM_BASE_URL", DEFAULT_HRM_BASE_URL).rstrip("/")
 
 
-def _hrm_token() -> str | None:
-    client_id = os.environ.get("HRM_CLIENT_ID")
-    client_secret = os.environ.get("HRM_CLIENT_SECRET")
-    if not client_id or not client_secret:
+# target -> (env client_id, env client_secret, client_id default, base getter)
+PARTNERS = {
+    "CRM": ("CRM_CLIENT_ID", "CRM_CLIENT_SECRET", "keuangan", crm_base_url),
+    "SCM": ("SCM_CLIENT_ID", "SCM_CLIENT_SECRET", "keuangan", scm_base_url),
+    "HRM": ("HRM_CLIENT_ID", "HRM_CLIENT_SECRET", "kel2_keuangan", hrm_base_url),
+}
+
+
+def _cache_key(target: str) -> str:
+    return f"{target}:{PARTNERS[target][3]()}"
+
+
+def _partner_token(target: str) -> str | None:
+    id_env, secret_env, default_id, base_getter = PARTNERS[target]
+    client_secret = os.environ.get(secret_env)
+    if not client_secret:
         return None
-    cached = _TOKEN_CACHE.get("HRM")
+    cached = _TOKEN_CACHE.get(_cache_key(target))
     if cached is not None and cached[1] > time.time() + 10:
         return cached[0]
     try:
         response = httpx.post(
-            f"{hrm_base_url()}/oauth/token",
-            json={"client_id": client_id, "client_secret": client_secret},
+            f"{base_getter()}/oauth/token",
+            json={
+                "client_id": os.environ.get(id_env) or default_id,
+                "client_secret": client_secret,
+                "grant_type": "client_credentials",
+            },
             timeout=3,
         )
     except httpx.HTTPError:
@@ -51,7 +67,7 @@ def _hrm_token() -> str | None:
     token = body.get("access_token")
     if not token:
         return None
-    _TOKEN_CACHE["HRM"] = (token, time.time() + int(body.get("expires_in", 3600)))
+    _TOKEN_CACHE[_cache_key(target)] = (token, time.time() + int(body.get("expires_in", 3600)))
     return token
 
 
@@ -61,25 +77,13 @@ def _allow_unauth() -> bool:
 
 def _headers(target: str, key: str, request_id: str) -> dict[str, str]:
     headers = {"Idempotency-Key": key, "X-Request-ID": request_id}
-    allow_unauth = _allow_unauth()
-    if target == "HRM":
-        token = _hrm_token()
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        elif not allow_unauth:
-            raise RuntimeError("HRM_CLIENT_ID/HRM_CLIENT_SECRET belum diisi")
-    elif target == "CRM":
-        api_key = os.environ.get("CRM_API_KEY")
-        if api_key:
-            headers["X-API-Key"] = api_key
-        elif not allow_unauth:
-            raise RuntimeError("CRM_API_KEY belum diisi")
-    elif target == "SCM":
-        api_key = os.environ.get("SCM_API_KEY")
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        elif not allow_unauth:
-            raise RuntimeError("SCM_API_KEY belum diisi")
+    if target not in PARTNERS:
+        return headers
+    token = _partner_token(target)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    elif not _allow_unauth():
+        raise RuntimeError(f"{PARTNERS[target][1]} belum diisi")
     return headers
 
 
@@ -128,15 +132,21 @@ def attempt(attempt_id: int) -> None:
             return
         error: str | None = None
         try:
-            response = httpx.request(
-                row.method,
-                row.url,
-                json=json.loads(row.payload_json),
-                headers=_headers(row.target, row.idempotency_key, row.request_id),
-                timeout=3,
-            )
-            if response.status_code == 401 and row.target == "HRM":
-                _TOKEN_CACHE.pop("HRM", None)
+            payload = json.loads(row.payload_json)
+
+            def send() -> httpx.Response:
+                return httpx.request(
+                    row.method,
+                    row.url,
+                    json=payload,
+                    headers=_headers(row.target, row.idempotency_key, row.request_id),
+                    timeout=3,
+                )
+
+            response = send()
+            if response.status_code == 401 and row.target in PARTNERS:
+                _TOKEN_CACHE.pop(_cache_key(row.target), None)
+                response = send()
             if 200 <= response.status_code < 300:
                 connection.execute(
                     text(

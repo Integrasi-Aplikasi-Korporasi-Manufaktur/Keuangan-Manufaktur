@@ -42,7 +42,7 @@ def ok(name: str, condition: bool, extra: object = "") -> None:
 
 
 def token(client_id: str, secret: str = "demo") -> dict:
-    r = requests.post(f"{FIN}/oauth/token", json={"client_id": client_id, "client_secret": secret}, timeout=15)
+    r = requests.post(f"{FIN}/oauth/token", json={"client_id": client_id, "client_secret": secret, "grant_type": "client_credentials"}, timeout=15)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -180,7 +180,7 @@ def main() -> None:
     ok("CRM SO COMPLETED setelah invoice lunas", body["status"] == "COMPLETED", body)
 
     # 5. Manpower SCM -> HRM, lalu sinkron status
-    r = requests.post(f"{HRM}/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}, timeout=15)
+    r = requests.post(f"{HRM}/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm", "grant_type": "client_credentials"}, timeout=15)
     hrm_token = {"Authorization": f"Bearer {r.json()['access_token']}"}
     r = web.post(f"{SCM}/workforce/manpower", timeout=30, data={
         "department_code": "PRD", "position_title": "Operator Filter E2E",

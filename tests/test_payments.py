@@ -21,6 +21,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/oauth/token":
+            payload = json.dumps({"access_token": "crm-token", "expires_in": 3600}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         self.server.requests.append(
             {"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}
         )
@@ -42,13 +50,15 @@ def crm(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setenv("CRM_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("CRM_CLIENT_ID", "keuangan")
+    monkeypatch.setenv("CRM_CLIENT_SECRET", "rahasia-crm")
     yield server
     server.shutdown()
     server.server_close()
 
 
 def bearer(client_id: str) -> dict[str, str]:
-    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo", "grant_type": "client_credentials"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
@@ -294,17 +304,17 @@ def test_failed_callback_is_retried_with_same_key(crm) -> None:
 
 def test_callback_fails_closed_without_key(monkeypatch) -> None:
     monkeypatch.setenv("CALLBACK_ALLOW_UNAUTHENTICATED", "0")
-    monkeypatch.delenv("CRM_API_KEY", raising=False)
+    monkeypatch.delenv("CRM_CLIENT_SECRET", raising=False)
 
-    with pytest.raises(RuntimeError, match="CRM_API_KEY"):
+    with pytest.raises(RuntimeError, match="CRM_CLIENT_SECRET"):
         callbacks._headers("CRM", "invoice:SO-1", "req-1")
 
 
 def test_callback_denies_unauthenticated_by_default(monkeypatch) -> None:
     monkeypatch.delenv("CALLBACK_ALLOW_UNAUTHENTICATED", raising=False)
-    monkeypatch.delenv("CRM_API_KEY", raising=False)
+    monkeypatch.delenv("CRM_CLIENT_SECRET", raising=False)
 
-    with pytest.raises(RuntimeError, match="CRM_API_KEY"):
+    with pytest.raises(RuntimeError, match="CRM_CLIENT_SECRET"):
         callbacks._headers("CRM", "invoice:SO-1", "req-1")
 
 

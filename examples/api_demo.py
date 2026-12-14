@@ -32,7 +32,7 @@ def call(method: str, path: str, body: dict | None = None, headers: dict | None 
 
 def token(client_id: str) -> str:
     status, body = call(
-        "POST", "/oauth/token", {"client_id": client_id, "client_secret": "demo"}
+        "POST", "/oauth/token", {"client_id": client_id, "client_secret": "demo", "grant_type": "client_credentials"}
     )
     assert status == 200, (status, body)
     return str(body["access_token"])

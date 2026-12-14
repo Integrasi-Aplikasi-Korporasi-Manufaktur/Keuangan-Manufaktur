@@ -46,7 +46,7 @@ def scm(monkeypatch):
 
 
 def bearer(client_id: str = "scm-kel8") -> dict[str, str]:
-    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo"})
+    response = client.post("/oauth/token", json={"client_id": client_id, "client_secret": "demo", "grant_type": "client_credentials"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
