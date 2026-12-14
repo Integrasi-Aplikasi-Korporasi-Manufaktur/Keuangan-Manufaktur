@@ -160,21 +160,23 @@ select:focus {
   color: var(--accent-strong);
 }
 
+/* Logo PJM tanpa teks bawaan gambar; nama perusahaan dan divisi ditulis sebagai teks di bawahnya. */
 .wordmark {
   display: block;
-  width: 112px;
+  width: 84px;
   height: auto;
   flex: none;
 }
 
 .wordmark-login {
-  width: 176px;
+  width: 120px;
 }
 
 .brand {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
 .brandtext b {
@@ -1452,6 +1454,9 @@ tbody tr:hover td {
 
   .rail .brand {
     grid-area: brand;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
     padding: 0;
   }
 
@@ -1550,7 +1555,7 @@ tbody tr:hover td {
   }
 
   .wordmark {
-    width: 96px;
+    width: 56px;
   }
 
   .rail {

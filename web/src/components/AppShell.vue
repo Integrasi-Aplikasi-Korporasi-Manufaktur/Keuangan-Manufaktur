@@ -58,7 +58,11 @@ function logout() {
   <div class="shell">
     <aside class="rail">
       <div class="brand">
-        <img class="wordmark" src="../assets/img/pjm.webp" alt="PT. Panata Jaya Mandiri" />
+        <img class="wordmark" src="../assets/img/pjm-mark.webp" alt="" />
+        <div class="brandtext">
+          <b>Panata Jaya Mandiri</b>
+          <span>Divisi Keuangan</span>
+        </div>
       </div>
 
       <nav aria-label="Bagian dashboard">

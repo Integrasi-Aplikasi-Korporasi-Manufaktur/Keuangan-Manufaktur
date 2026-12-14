@@ -34,7 +34,11 @@ async function login() {
       <div class="login-card">
         <section class="login-form" aria-label="Masuk dashboard">
           <div class="brand">
-            <img class="wordmark wordmark-login" src="../../assets/img/pjm.webp" alt="PT. Panata Jaya Mandiri" />
+            <img class="wordmark wordmark-login" src="../../assets/img/pjm-mark.webp" alt="" />
+            <div class="brandtext">
+              <b>Panata Jaya Mandiri</b>
+              <span>Divisi Keuangan</span>
+            </div>
           </div>
 
           <p class="org">PT. Panata Jaya Mandiri · Divisi Keuangan</p>
