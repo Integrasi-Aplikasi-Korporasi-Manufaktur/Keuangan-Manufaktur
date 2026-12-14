@@ -572,7 +572,7 @@ test("persetujuan: setujui permintaan mitra dan tolak dengan alasan", async ({ p
   await expect(page.locator(".nav-badge")).toHaveCount(0);
 
   // Pembayaran buatan akun yang sedang masuk tidak bisa disetujui sendiri.
-  await expect(page.getByText("Dibuat akun ini, tidak bisa disetujui sendiri")).toBeVisible();
+  await expect(page.getByText("Dibuat akun ini", { exact: true })).toBeVisible();
 });
 
 test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page }) => {

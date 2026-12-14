@@ -402,8 +402,6 @@ void refreshApprovalCount();
       <table>
         <thead>
           <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Jenis</th>
             <th scope="col">Referensi</th>
             <th scope="col" class="num">Nominal</th>
             <th scope="col">Maker</th>
@@ -413,12 +411,13 @@ void refreshApprovalCount();
         </thead>
         <tbody>
           <tr v-for="payment in payments" :key="payment.payment_id">
-            <td class="muted">#{{ payment.payment_id }}</td>
-            <td class="nowrap">{{ paymentType(payment.reference_type) }}</td>
-            <td class="nowrap strong">{{ payment.reference_id }}</td>
+            <td>
+              <span class="strong">{{ payment.reference_id }}</span>
+              <div class="muted small">#{{ payment.payment_id }} · {{ paymentType(payment.reference_type) }}</div>
+            </td>
             <td class="num strong">{{ format(payment.amount_minor) }}</td>
-            <td class="nowrap">{{ payment.maker }}</td>
-            <td class="nowrap">
+            <td>{{ payment.maker }}</td>
+            <td>
               <span class="badge warning">{{ payment.amount_minor > SECOND_APPROVER_THRESHOLD ? (payment.first_checker ? "1/2" : "0/2") : "Menunggu 1 checker" }}</span>
             </td>
             <td class="action-cell">

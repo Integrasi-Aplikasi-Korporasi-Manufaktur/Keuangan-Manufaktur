@@ -173,7 +173,7 @@ const source = (kind: string) => (kind === "SALARY" ? "Gaji HRM" : kind === "MAT
           </thead>
           <tbody>
             <tr v-for="row in accruals" :key="row.run_id">
-              <td class="nowrap">
+              <td>
                 <span class="strong">{{ row.run_id }}</span>
                 <span class="sub">Periode {{ row.period }} · <StatusBadge :code="row.status" /></span>
               </td>

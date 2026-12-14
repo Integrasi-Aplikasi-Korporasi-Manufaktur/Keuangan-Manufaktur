@@ -128,7 +128,7 @@ const PARTNERS: Partner[] = [
           { key: "po_code", label: "PO", nowrap: true },
           { key: "supplier_code", label: "Pemasok", nowrap: true },
           { key: "total_minor", label: "Total", money: true },
-          { key: "created_at", label: "Diterima", nowrap: true },
+          { key: "created_at", label: "Diterima", nowrap: true, datetime: true },
         ],
       },
       {
@@ -139,7 +139,7 @@ const PARTNERS: Partner[] = [
           { key: "gr_code", label: "Goods receipt", nowrap: true },
           { key: "po_code", label: "PO", nowrap: true },
           { key: "ownership", label: "Kepemilikan", nowrap: true },
-          { key: "created_at", label: "Diterima", nowrap: true },
+          { key: "created_at", label: "Diterima", nowrap: true, datetime: true },
         ],
       },
       {

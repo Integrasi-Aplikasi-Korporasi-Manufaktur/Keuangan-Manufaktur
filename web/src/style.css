@@ -442,6 +442,8 @@ select:focus {
   margin: 0 auto;
   padding: 24px 32px 40px;
   display: grid;
+  /* minmax(0, 1fr): tabel lebar tetap scroll di dalam panel, bukan melebarkan halaman. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 16px;
 }
