@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { approvePayment, approveRequest, fetchApprovals, ProblemError, rejectRequest } from "../../api";
@@ -8,7 +8,7 @@ import TabBar from "../../components/TabBar.vue";
 import { format } from "../../format";
 import { paymentType } from "../../status";
 import { approvals, clearSession, dashboard, loadDashboard, refreshApprovalCount, session } from "../../store";
-import type { Approval, ApprovalList, ApprovalStatus, Problem } from "../../types";
+import type { Approval, ApprovalList, ApprovalStatus, PendingPayment, Problem } from "../../types";
 
 const route = useRoute();
 const tab = computed<"menunggu" | "riwayat">(() => (route.query.tab === "riwayat" ? "riwayat" : "menunggu"));
@@ -44,7 +44,15 @@ async function load() {
   }
 }
 
-onMounted(load);
+let events: EventSource | null = null;
+onMounted(async () => {
+  await load();
+  events = new EventSource(`/v1/approvals/stream?token=${encodeURIComponent(session.token)}`);
+  events.onmessage = () => {
+    void Promise.all([load(), loadDashboard({}, true)]);
+  };
+});
+onUnmounted(() => events?.close());
 watch(tab, () => {
   notice.value = "";
   void load();
@@ -91,13 +99,15 @@ async function confirmReject(item: Approval) {
   }
 }
 
-async function approvePaymentRow(paymentId: number) {
-  busy.value = `p${paymentId}`;
+async function approvePaymentRow(payment: PendingPayment) {
+  busy.value = `p${payment.payment_id}`;
   problem.value = null;
   notice.value = "";
   try {
-    await approvePayment(session.token, paymentId);
-    notice.value = `Pembayaran #${paymentId} disetujui dan dijurnal.`;
+    const result = await approvePayment(session.token, payment);
+    notice.value = result.requires_second_approval
+      ? "Approve ke-1 tercatat (1/2), belum dijurnal, menunggu checker kedua"
+      : `Pembayaran #${payment.payment_id} disetujui dan dijurnal.`;
     await loadDashboard({}, true);
   } catch (error) {
     problem.value = toProblem(error);
@@ -333,6 +343,7 @@ void refreshApprovalCount();
             <th scope="col">Referensi</th>
             <th scope="col" class="num">Nominal</th>
             <th scope="col">Maker</th>
+            <th scope="col">Checker</th>
             <th scope="col"><span class="sr-only">Aksi</span></th>
           </tr>
         </thead>
@@ -343,9 +354,13 @@ void refreshApprovalCount();
             <td class="nowrap strong">{{ payment.reference_id }}</td>
             <td class="num strong">{{ format(payment.amount_minor) }}</td>
             <td class="nowrap">{{ payment.maker }}</td>
+            <td class="nowrap">
+              <span class="badge warning">{{ payment.amount_minor > 10000000000 ? (payment.first_checker ? "1/2" : "0/2") : "Menunggu 1 checker" }}</span>
+            </td>
             <td class="action-cell">
-              <span v-if="payment.maker === session.clientLabel" class="muted small">Dibuat akun ini, tidak bisa disetujui sendiri</span>
-              <button v-else class="btn small" type="button" :disabled="!!busy" @click="approvePaymentRow(payment.payment_id)">Setujui</button>
+              <span v-if="payment.maker === session.clientLabel" class="muted small">Dibuat akun ini</span>
+              <span v-else-if="payment.first_checker === session.clientLabel" class="muted small">Sudah disetujui akun ini</span>
+              <button v-else class="btn small" type="button" :disabled="!!busy" @click="approvePaymentRow(payment)">Setujui</button>
             </td>
           </tr>
         </tbody>

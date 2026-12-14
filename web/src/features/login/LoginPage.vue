@@ -5,7 +5,7 @@ import { requestToken, ProblemError } from "../../api";
 import { dashboard, setSession } from "../../store";
 import type { Problem } from "../../types";
 
-const CLIENTS = ["fin-demo", "crm-kel7", "scm-kel8", "hrm-kel12"];
+const CLIENTS = ["fin-demo", "fin-checker", "fin-manager", "crm-kel7", "scm-kel8", "hrm-kel12"];
 const clientId = ref("fin-demo");
 const secret = ref("demo");
 const loading = ref(false);

@@ -16,6 +16,7 @@ const NAV = [
     group: "Transaksi",
     items: [
       { to: "/piutang", label: "Piutang", match: "/piutang" },
+      { to: "/pembayaran", label: "Pembayaran", match: "/pembayaran" },
       { to: "/utang", label: "Utang & pembayaran", match: "/utang" },
       { to: "/anggaran", label: "Anggaran & payroll", match: "/anggaran" },
     ],

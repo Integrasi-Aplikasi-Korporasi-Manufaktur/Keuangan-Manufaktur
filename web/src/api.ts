@@ -5,6 +5,10 @@ import type {
   Dashboard,
   IntegrationKind,
   IntegrationResponse,
+  Paged,
+  PaymentObligation,
+  PaymentRecord,
+  PendingPayment,
   Problem,
 } from "./types";
 
@@ -84,8 +88,51 @@ export const approveRequest = (token: string, id: number) =>
 export const rejectRequest = (token: string, id: number, reason: string) =>
   send<Approval>(token, `/v1/approvals/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
 
-export const approvePayment = (token: string, paymentId: number) =>
-  send<Record<string, unknown>>(token, `/v1/payments/${paymentId}/approve`, {
+export const approvePayment = (token: string, payment: PendingPayment) =>
+  send<Record<string, unknown>>(token, `/v1/payments/${payment.payment_id}/approve`, {
     method: "POST",
-    headers: { "Idempotency-Key": `payment-approve:${paymentId}` },
+    headers: {
+      "Idempotency-Key": payment.first_checker
+        ? `payment-approve:${payment.payment_id}:2`
+        : `payment-approve:${payment.payment_id}`,
+    },
+  });
+
+export type PaymentListParams = {
+  referenceType?: string;
+  referenceId?: string;
+  status?: string;
+  q?: string;
+  sort?: string;
+  page?: number;
+  perPage?: number;
+};
+
+function paymentQuery(params: PaymentListParams): string {
+  const query = new URLSearchParams();
+  if (params.referenceType && params.referenceType !== "all") query.set("reference_type", params.referenceType);
+  if (params.referenceId) query.set("reference_id", params.referenceId);
+  if (params.status && params.status !== "all") query.set("status", params.status);
+  if (params.q?.trim()) query.set("q", params.q.trim());
+  if (params.sort) query.set("sort", params.sort);
+  if (params.page) query.set("page", String(params.page));
+  if (params.perPage) query.set("per_page", String(params.perPage));
+  return query.toString();
+}
+
+export const fetchPaymentObligations = (token: string, params: PaymentListParams) =>
+  send<Paged<PaymentObligation>>(token, `/v1/payment-obligations?${paymentQuery(params)}`);
+
+export const fetchPayments = (token: string, params: PaymentListParams) =>
+  send<Paged<PaymentRecord>>(token, `/v1/payments?${paymentQuery(params)}`);
+
+export const createPayment = (
+  token: string,
+  body: { reference_type: string; reference_id: string; paid_on: string; amount_minor: number },
+  idempotencyKey: string,
+) =>
+  send<PaymentRecord>(token, "/v1/payments", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(body),
   });
