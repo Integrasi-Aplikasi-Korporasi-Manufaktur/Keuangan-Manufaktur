@@ -304,3 +304,37 @@ def test_gated_production_cost_records_without_journal(monkeypatch) -> None:
     assert approved.json()["result"]["status"] == "RECORDED"
     assert scalar("SELECT count(*) FROM production_costs") == 1
     assert scalar("SELECT count(*) FROM journal_entries") == 0
+
+
+def test_purchase_order_item_name_shown_in_request(monkeypatch) -> None:
+    # SCM boleh mengirim item_name agar rincian Persetujuan menampilkan nama bahan, bukan hanya kode.
+    monkeypatch.setenv("MANUAL_APPROVAL_KINDS", "PURCHASE_ORDER")
+    body = {
+        "po_code": "PO-APR-NAME",
+        "supplier_code": "SUP-001",
+        "cost_center": "CC-200",
+        "period": "2026-11",
+        "items": [
+            {"item_code": "MAT-003", "item_name": "Rumah filter", "qty": 10, "unit_price_minor": 18_000},
+            {"item_code": "MAT-009", "qty": 5, "unit_price_minor": 22_000},
+        ],
+        "currency": "IDR",
+    }
+    response = client.post(
+        "/v1/purchase-orders",
+        json=body,
+        headers={**bearer("scm-kel8"), "Idempotency-Key": "purchase-order:PO-APR-NAME"},
+    )
+    assert response.status_code == 202, response.text
+    approval_id = response.json()["approval_id"]
+
+    pending = client.get("/v1/approvals?status=PENDING", headers=bearer("fin-demo"))
+    assert pending.status_code == 200, pending.text
+    request = next(item for item in pending.json()["items"] if item["approval_id"] == approval_id)["request"]
+    assert request["items"][0]["item_name"] == "Rumah filter"
+    # Baris tanpa nama tidak diberi item_name null, jadi payload lama tetap sama persis.
+    assert "item_name" not in request["items"][1]
+
+    approved = client.post(f"/v1/approvals/{approval_id}/approve", headers=bearer("fin-demo"))
+    assert approved.status_code == 200, approved.text
+    assert scalar("SELECT count(*) FROM scm_purchase_orders WHERE po_code = 'PO-APR-NAME'") == 1

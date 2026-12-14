@@ -167,6 +167,7 @@ const LABELS: Record<string, string> = {
   invoice_no: "Invoice",
   issued_on: "Tanggal terbit",
   item_code: "Kode barang",
+  item_name: "Nama barang",
   kind: "Jenis",
   line_total_minor: "Jumlah",
   lot_no: "Lot",
@@ -218,10 +219,15 @@ const lines = (item: Approval) => {
   return (orderState(item)?.items ?? []) as unknown as Record<string, unknown>[];
 };
 const lineKeys = (item: Approval) => {
-  const keys = Object.keys(lines(item)[0] ?? {}).filter((key) => !HIDDEN.has(key));
-  // Kolom teks (kode, deskripsi) di depan, angka di belakang.
-  return [...keys.filter((key) => !isMoney(key)), ...keys.filter(isMoney)];
+  // Gabungan kunci semua baris: item_name bisa hanya ada di sebagian baris.
+  const keys = [...new Set(lines(item).flatMap((line) => Object.keys(line)))].filter((key) => !HIDDEN.has(key));
+  // Kode lalu nama barang di depan, kolom teks lain, lalu angka uang di belakang.
+  const front = ["item_code", "item_name"].filter((key) => keys.includes(key));
+  const rest = keys.filter((key) => !front.includes(key));
+  return [...front, ...rest.filter((key) => !isMoney(key)), ...rest.filter(isMoney)];
 };
+const isNumberColumn = (item: Approval, key: string) =>
+  lines(item).some((line) => typeof line[key] === "number");
 // Harga satuan itu tarif, bukan jumlah, jadi tidak ditotalkan.
 const totalFor = (item: Approval, key: string): string | null => {
   if (key === "unit_price_minor" || key === "discount_percent") return null;
@@ -313,7 +319,7 @@ void refreshApprovalCount();
                     v-for="key in lineKeys(item)"
                     :key="key"
                     scope="col"
-                    :class="{ num: typeof lines(item)[0][key] === 'number' }"
+                    :class="{ num: isNumberColumn(item, key) }"
                   >
                     {{ label(key, item.kind) }}
                   </th>
@@ -331,7 +337,7 @@ void refreshApprovalCount();
                   <td
                     v-for="(key, index) in lineKeys(item)"
                     :key="`total-${key}`"
-                    :class="{ num: typeof lines(item)[0][key] === 'number' }"
+                    :class="{ num: isNumberColumn(item, key) }"
                   >
                     <template v-if="index === 0">Total</template>
                     <template v-else>{{ totalFor(item, key) ?? "" }}</template>
