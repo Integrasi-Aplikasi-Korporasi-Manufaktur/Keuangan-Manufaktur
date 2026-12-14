@@ -402,6 +402,17 @@ def test_payment_obligations_and_history_include_all_reference_types(crm) -> Non
     assert by_reference[("PAYROLL_PPH21", "RUN-X")]["outstanding_minor"] == 1_000_000
     assert by_reference[("PAYROLL_BPJS", "RUN-X")]["outstanding_minor"] == 250_000
 
+    newest = client.get(
+        "/v1/payment-obligations?status=all&sort=-due_date&per_page=100", headers=bearer("fin-demo")
+    )
+    assert newest.status_code == 200, newest.text
+    dates = [
+        item["due_date"] or item["bill_date"] or f"{item['period']}-01"
+        for item in newest.json()["items"]
+    ]
+    assert dates == sorted(dates, reverse=True)
+    assert len(dates) >= 5
+
     available = client.get(
         "/v1/payment-obligations?reference_type=INVOICE&status=available",
         headers=bearer("fin-demo"),
