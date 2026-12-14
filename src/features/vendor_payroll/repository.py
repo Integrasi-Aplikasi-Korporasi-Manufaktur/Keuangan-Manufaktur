@@ -392,6 +392,16 @@ def post_production_cost(
         ) from None
 
 
+def credit_note_total(complaint_id: str) -> int | None:
+    """Total credit note komplain; None bila CRM belum menerbitkannya."""
+    with engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT total_minor FROM credit_notes WHERE complaint_id = :id"),
+            {"id": complaint_id},
+        ).first()
+    return None if row is None else int(row.total_minor)
+
+
 def _insert_vendor_debit_note(
     payload: dict, key: str, payload_hash: str, actor: str, request_id: str
 ) -> tuple[int, dict, int | None]:
