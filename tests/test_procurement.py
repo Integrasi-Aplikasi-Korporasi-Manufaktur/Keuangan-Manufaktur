@@ -411,6 +411,18 @@ def test_vendor_bill_payment_callback_paid(scm) -> None:
         },
     )
 
+    # Tagihan Rp111.000.000 > Rp100.000.000: checker pertama baru 1/2.
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "PENDING"
+    assert approved.json()["requires_second_approval"] is True
+    approved = client.post(
+        f"/v1/payments/{payment.json()['payment_id']}/approve",
+        headers={
+            **bearer("fin-manager"),
+            "Idempotency-Key": f"payment-approve:{payment.json()['payment_id']}:2",
+        },
+    )
+
     assert approved.status_code == 200, approved.text
     assert approved.json()["reference_status"] == "PAID"
     assert scalar("SELECT status FROM vendor_bills") == "PAID"
@@ -509,6 +521,17 @@ def test_vendor_bill_full_payment_refused_when_bill_balance_moved(scm) -> None:
         headers={
             **bearer("fin-checker"),
             "Idempotency-Key": f"payment-approve:{full.json()['payment_id']}",
+        },
+    )
+    # Tagihan Rp111.000.000 > Rp100.000.000: checker pertama hanya mencatat 1/2;
+    # validasi sisa tagihan terjadi saat checker kedua memposting.
+    assert stale.status_code == 200, stale.text
+    assert stale.json()["status"] == "PENDING"
+    stale = client.post(
+        f"/v1/payments/{full.json()['payment_id']}/approve",
+        headers={
+            **bearer("fin-manager"),
+            "Idempotency-Key": f"payment-approve:{full.json()['payment_id']}:2",
         },
     )
     # OVERDRAW karena pembayaran > sisa, atau PARTIAL_UNSUPPORTED karena berhenti sesudah bayar

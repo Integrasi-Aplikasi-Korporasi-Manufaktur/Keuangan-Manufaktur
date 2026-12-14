@@ -5,7 +5,7 @@ import { useRoute } from "vue-router";
 import { approvePayment, approveRequest, fetchApprovals, ProblemError, rejectRequest } from "../../api";
 import StatusBadge from "../../components/StatusBadge.vue";
 import TabBar from "../../components/TabBar.vue";
-import { format } from "../../format";
+import { format, SECOND_APPROVER_THRESHOLD } from "../../format";
 import { paymentType } from "../../status";
 import { approvals, clearSession, dashboard, loadDashboard, refreshApprovalCount, session } from "../../store";
 import type { Approval, ApprovalList, ApprovalStatus, PendingPayment, Problem } from "../../types";
@@ -355,7 +355,7 @@ void refreshApprovalCount();
             <td class="num strong">{{ format(payment.amount_minor) }}</td>
             <td class="nowrap">{{ payment.maker }}</td>
             <td class="nowrap">
-              <span class="badge warning">{{ payment.amount_minor > 10000000000 ? (payment.first_checker ? "1/2" : "0/2") : "Menunggu 1 checker" }}</span>
+              <span class="badge warning">{{ payment.amount_minor > SECOND_APPROVER_THRESHOLD ? (payment.first_checker ? "1/2" : "0/2") : "Menunggu 1 checker" }}</span>
             </td>
             <td class="action-cell">
               <span v-if="payment.maker === session.clientLabel" class="muted small">Dibuat akun ini</span>

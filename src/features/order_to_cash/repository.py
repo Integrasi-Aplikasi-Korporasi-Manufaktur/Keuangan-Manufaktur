@@ -16,7 +16,7 @@ from shared.periods import ensure_open
 from shared.errors import ApiError
 
 # Pembayaran di atas ambang ini butuh dua checker berbeda (approval_level 1 lalu 2).
-SECOND_APPROVER_THRESHOLD_MINOR = 10_000_000_000
+SECOND_APPROVER_THRESHOLD_MINOR = 100_000_000  # Rp100.000.000; amount_minor dalam rupiah utuh
 
 
 def _enqueue_invoice_callback(

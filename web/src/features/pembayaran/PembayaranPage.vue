@@ -5,7 +5,7 @@ import { RouterLink } from "vue-router";
 import { createPayment, fetchPaymentObligations, fetchPayments, ProblemError } from "../../api";
 import StatusBadge from "../../components/StatusBadge.vue";
 import TablePager from "../../components/TablePager.vue";
-import { format, moneyCell } from "../../format";
+import { format, moneyCell, SECOND_APPROVER_THRESHOLD } from "../../format";
 import { paymentType } from "../../status";
 import { clearSession, loadDashboard, session } from "../../store";
 import type { Paged, PaymentObligation, PaymentRecord, Problem } from "../../types";
@@ -150,7 +150,7 @@ function obligationDate(item: PaymentObligation): string {
 
 function pendingBadge(item: PaymentObligation): string {
   if (!item.pending_payment) return "Belum dicatat";
-  if (item.pending_payment.amount_minor > 10_000_000_000) {
+  if (item.pending_payment.amount_minor > SECOND_APPROVER_THRESHOLD) {
     return item.pending_payment.first_checker ? "Menunggu checker ke-2 · 1/2" : "Menunggu checker · 0/2";
   }
   return "Menunggu 1 checker";
@@ -158,7 +158,7 @@ function pendingBadge(item: PaymentObligation): string {
 
 function paymentBadge(record: PaymentRecord): string {
   if (record.status === "PENDING") {
-    if (record.amount_minor > 10_000_000_000) return record.first_checker ? "1/2" : "0/2";
+    if (record.amount_minor > SECOND_APPROVER_THRESHOLD) return record.first_checker ? "1/2" : "0/2";
     return "Menunggu 1 checker";
   }
   return record.status;
