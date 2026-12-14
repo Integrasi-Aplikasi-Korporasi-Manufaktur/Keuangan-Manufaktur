@@ -5,9 +5,10 @@ import { useRoute } from "vue-router";
 import QueryFilters from "../../components/QueryFilters.vue";
 import TabBar from "../../components/TabBar.vue";
 import TablePager from "../../components/TablePager.vue";
-import { format } from "../../format";
+import { format, moneyCell } from "../../format";
 import { dashboard } from "../../store";
 import { usePager } from "../../usePager";
+import { entryView } from "./journal";
 
 const route = useRoute();
 const tab = computed<"jurnal" | "audit">(() => (route.query.tab === "audit" ? "audit" : "jurnal"));
@@ -16,33 +17,34 @@ const periodQuery = computed(() =>
 );
 
 const entries = computed(() =>
-  [...(dashboard.data?.journal ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
+  [...(dashboard.data?.journal ?? [])].sort((a, b) => b.date.localeCompare(a.date)).map(entryView),
 );
 const journalPager = usePager(entries);
 
 const events = computed(() => dashboard.data?.audit);
 const auditPager = usePager(events);
-
-const amount = (value: number) => (value ? format(value) : "");
 </script>
 
 <template>
   <TabBar
     label="Jurnal atau audit"
     :tabs="[
-      { to: { path: '/jurnal', query: periodQuery }, label: 'Jurnal', active: tab === 'jurnal', count: journalPager.total.value },
-      { to: { path: '/jurnal', query: { ...periodQuery, tab: 'audit' } }, label: 'Audit log', active: tab === 'audit', count: auditPager.total.value },
+      { to: { path: '/jurnal', query: periodQuery }, label: 'Jurnal', active: tab === 'jurnal' },
+      { to: { path: '/jurnal', query: { ...periodQuery, tab: 'audit' } }, label: 'Audit log', active: tab === 'audit' },
     ]"
   />
 
-  <QueryFilters :fields="[{ key: 'period', label: 'Periode', placeholder: 'YYYY-MM' }]" />
+  <QueryFilters :fields="[{ key: 'period', label: 'Periode', type: 'month' }]" />
 
   <template v-if="dashboard.data">
     <section v-if="tab === 'jurnal'" class="panel" aria-labelledby="jurnal-title">
       <header class="panel-head">
         <div>
           <h2 id="jurnal-title">Jurnal</h2>
-          <p class="panel-sub">Setiap transaksi menghasilkan satu entri dengan debit dan kredit sama besar. Terbaru di atas.</p>
+          <p class="panel-sub">
+            Debit di kiri, kredit di kanan. Aset dan beban bertambah di debit; utang, ekuitas, dan
+            pendapatan bertambah di kredit.
+          </p>
         </div>
         <span class="count">{{ journalPager.total.value }} entri</span>
       </header>
@@ -50,30 +52,51 @@ const amount = (value: number) => (value ? format(value) : "");
         Tidak ada jurnal pada periode ini. Coba periode lain.
       </p>
       <template v-else>
-        <div class="table-wrap">
-          <table class="ledger">
-            <thead>
-              <tr>
-                <th scope="col">Tanggal</th>
-                <th scope="col">Keterangan</th>
-                <th scope="col">Akun</th>
-                <th scope="col" class="num">Debit</th>
-                <th scope="col" class="num">Kredit</th>
-              </tr>
-            </thead>
-            <tbody v-for="(entry, index) in journalPager.rows.value" :key="index" class="entry">
-              <tr v-for="(line, lineIndex) in entry.lines" :key="lineIndex">
-                <td v-if="lineIndex === 0" :rowspan="entry.lines.length" class="nowrap entry-date">
-                  {{ entry.date }}<span class="muted block">{{ entry.period }}</span>
-                </td>
-                <td v-if="lineIndex === 0" :rowspan="entry.lines.length" class="entry-memo">{{ entry.memo }}</td>
-                <td class="acct" :class="{ credit: line.credit > 0 }">{{ line.account }}</td>
-                <td class="num">{{ amount(line.debit) }}</td>
-                <td class="num">{{ amount(line.credit) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <ol class="journal-entries">
+          <li v-for="(entry, index) in journalPager.rows.value" :key="index" class="journal-entry">
+            <header class="entry-head">
+              <div>
+                <h3>{{ entry.activity }}</h3>
+                <p class="entry-ref">{{ entry.reference ? `${entry.reference} · ${entry.date}` : entry.date }}</p>
+              </div>
+              <p class="entry-total">
+                <span v-if="entry.balanced">Debit = Kredit</span>
+                <span v-else class="unbalanced">Selisih {{ moneyCell(entry.difference) }}</span>
+                <span class="num">{{ moneyCell(entry.total) }}</span>
+              </p>
+            </header>
+
+            <div class="entry-sides">
+              <section class="entry-side" aria-label="Sisi debit">
+                <h4>Debit</h4>
+                <dl>
+                  <div v-for="line in entry.debit" :key="line.account">
+                    <dt>
+                      {{ line.account }}
+                      <span v-if="line.kind" class="kind"> · {{ line.kind }}</span>
+                      <span v-if="line.count > 1" class="mult"> · {{ line.count }} baris</span>
+                    </dt>
+                    <dd>{{ format(line.amount) }}</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section class="entry-side credit" aria-label="Sisi kredit">
+                <h4>Kredit</h4>
+                <dl>
+                  <div v-for="line in entry.credit" :key="line.account">
+                    <dt>
+                      {{ line.account }}
+                      <span v-if="line.kind" class="kind"> · {{ line.kind }}</span>
+                      <span v-if="line.count > 1" class="mult"> · {{ line.count }} baris</span>
+                    </dt>
+                    <dd>{{ format(line.amount) }}</dd>
+                  </div>
+                </dl>
+              </section>
+            </div>
+          </li>
+        </ol>
         <TablePager
           :page="journalPager.page.value"
           :pages="journalPager.pages.value"

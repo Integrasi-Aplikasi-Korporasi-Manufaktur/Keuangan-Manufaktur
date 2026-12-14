@@ -1060,35 +1060,112 @@ tbody tr:hover td {
   background: #f8fafc;
 }
 
-.ledger tbody.entry tr td {
-  border-bottom: 0;
-  padding-top: 5px;
-  padding-bottom: 5px;
+.journal-entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.ledger tbody.entry tr:first-child td {
-  padding-top: 12px;
+.journal-entry {
+  padding: 16px 20px 18px;
   border-top: 1px solid var(--border);
 }
 
-.ledger tbody.entry tr:last-child td {
-  padding-bottom: 12px;
-}
-
-.ledger tbody.entry:first-of-type tr:first-child td {
+.journal-entries > li:first-child {
   border-top: 0;
 }
 
-.ledger tbody.entry:hover td {
-  background: #f8fafc;
+.entry-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.entry-memo {
-  max-width: 340px;
+.entry-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.acct.credit {
-  padding-left: 36px;
+.entry-ref {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.entry-total {
+  flex: none;
+  margin: 0;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.entry-total .num {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.entry-total .unbalanced {
+  color: var(--danger);
+}
+
+.entry-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.entry-side h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.entry-side dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.entry-side dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.entry-side dt {
+  min-width: 0;
+  font-size: 14px;
+}
+
+.entry-side dd {
+  margin: 0;
+  flex: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.entry-side .kind {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.entry-side .mult {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.entry-side.credit {
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
 }
 
 .compact th,
@@ -1560,7 +1637,7 @@ tbody tr:hover td {
 
   .rail {
     gap: 4px 10px;
-    padding: 8px 12px;
+    padding: 8px 16px;
   }
 
   .rail nav a {
@@ -1569,7 +1646,7 @@ tbody tr:hover td {
   }
 
   .content {
-    padding: 16px 14px 28px;
+    padding: 16px 16px 28px;
   }
 
   .page-head h1 {
@@ -1577,7 +1654,7 @@ tbody tr:hover td {
   }
 
   .toolbar label {
-    flex: 1 1 100%;
+    flex: 1 1 140px;
   }
 
   .kpis,
@@ -1602,6 +1679,41 @@ tbody tr:hover td {
 
   table {
     font-size: 12px;
+  }
+
+  .journal-entry {
+    padding: 14px 16px 16px;
+  }
+
+  .entry-head {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .entry-total {
+    text-align: left;
+  }
+
+  .entry-total .num {
+    display: inline;
+    margin-left: 6px;
+  }
+
+  .entry-sides {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .entry-side.credit {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+
+  .mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .po-cell,

@@ -101,8 +101,18 @@ const dashboard = {
   journal: [
     {
       period: "2026-11",
+      date: "2026-11-28",
+      memo: "Payroll accrual PAY-2026-11",
+      lines: [
+        { account: "Beban Gaji", debit: 1_000_000, credit: 0 },
+        { account: "Beban Gaji", debit: 2_000_000, credit: 0 },
+        { account: "Utang Gaji", debit: 0, credit: 3_000_000 },
+      ],
+    },
+    {
+      period: "2026-11",
       date: "2026-11-05",
-      memo: "Invoice penjualan INV-001",
+      memo: "Invoice INV-001 untuk CUST-001",
       lines: [
         { account: "Piutang", debit: 1_500_000, credit: 0 },
         { account: "Pendapatan", debit: 0, credit: 1_500_000 },
@@ -316,15 +326,20 @@ test("jurnal dan audit merender data API", async ({ page }) => {
 
   await go(page, "Jurnal & audit");
   await expect(page.getByRole("heading", { level: 2, name: "Jurnal" })).toBeVisible();
-  await expect(page.getByText("1 entri")).toBeVisible();
-  for (const name of ["Tanggal", "Keterangan", "Akun", "Debit", "Kredit"]) {
-    await expect(page.getByRole("columnheader", { name })).toBeVisible();
-  }
-  await expect(page.getByText("2026-11-05")).toBeVisible();
-  const debit = page.getByRole("row").filter({ hasText: "Piutang" });
-  await expect(debit.getByRole("cell", { name: "1.500.000" })).toBeVisible();
-  const credit = page.getByRole("row").filter({ has: page.locator(".acct.credit", { hasText: "Pendapatan" }) });
-  await expect(credit.getByRole("cell", { name: "1.500.000" })).toBeVisible();
+  await expect(page.getByText("2 entri")).toBeVisible();
+
+  const payroll = page.locator(".journal-entry", { hasText: "Akrual gaji" });
+  await expect(payroll.getByText("Beban Gaji")).toBeVisible();
+  await expect(payroll.locator(".mult")).toContainText("2 baris");
+  await expect(payroll.getByText("Rp 3.000.000")).toBeVisible();
+  await expect(payroll.getByText("Utang Gaji")).toBeVisible();
+
+  const invoice = page.locator(".journal-entry", { hasText: "Penerbitan faktur penjualan" });
+  await expect(invoice.getByText("INV-001 · CUST-001")).toBeVisible();
+  await expect(invoice.getByText("Piutang")).toBeVisible();
+  await expect(invoice.getByText("Pendapatan")).toBeVisible();
+  await expect(invoice.getByText("Rp 1.500.000")).toBeVisible();
+  await expect(invoice.getByText("2026-11-05")).toBeVisible();
 
   await page.getByRole("link", { name: /^Audit log/ }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Audit log" })).toBeVisible();
@@ -580,8 +595,8 @@ test("layout ponsel tanpa overflow dan kontrol tetap terjangkau", async ({ page 
   await expect(page.getByRole("button", { name: "Keluar" })).toBeVisible();
 
   await go(page, "Jurnal & audit");
-  await expect(page.getByRole("columnheader", { name: "Tanggal" })).toBeVisible();
-  await expect(page.getByText("Invoice penjualan INV-001")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "Penerbitan faktur penjualan" })).toBeVisible();
+  await expect(page.getByText("INV-001 · CUST-001")).toBeVisible();
 
   for (const name of ["Ringkasan", "Piutang", "Jurnal & audit"]) {
     const box = await page.getByRole("link", { name, exact: true }).boundingBox();

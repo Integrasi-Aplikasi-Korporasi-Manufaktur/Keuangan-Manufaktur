@@ -66,7 +66,7 @@ export const router = createRouter({
       component: JurnalPage,
       meta: {
         title: "Jurnal & audit",
-        description: "Jurnal double-entry dari setiap transaksi, dan jejak siapa mengubah apa.",
+        description: "Jurnal pencatatan ganda: debit dan kredit sama besar, plus jejak siapa mengubah apa.",
       },
     },
     { path: "/integrasi", redirect: "/integrasi/crm" },
