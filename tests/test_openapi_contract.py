@@ -8,6 +8,7 @@ EXPECTED: dict[tuple[str, str], tuple[str, set[str]]] = {
     ("POST", "/oauth/token"): ("200", {"200", "400", "401"}),
     ("GET", "/v1/dashboard"): ("200", {"200", "400"}),
     ("GET", "/v1/integration/crm"): ("200", {"200"}),
+    ("GET", "/v1/integration/crm/sales-orders/{order_number}/items"): ("200", {"200", "400"}),
     ("GET", "/v1/integration/hrm"): ("200", {"200"}),
     ("GET", "/v1/integration/scm"): ("200", {"200"}),
     ("POST", "/v1/invoices"): ("201", {"201", "202", "400", "409", "422"}),

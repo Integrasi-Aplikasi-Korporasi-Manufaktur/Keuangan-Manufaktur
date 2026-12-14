@@ -2,6 +2,7 @@ import type {
   Approval,
   ApprovalList,
   ApprovalStatus,
+  CrmOrderItems,
   Dashboard,
   IntegrationKind,
   IntegrationResponse,
@@ -68,6 +69,15 @@ export async function fetchIntegration(
   });
   await parseOrThrow(response);
   return (await response.json()) as IntegrationResponse;
+}
+
+// Barang sales order CRM untuk rincian DP di menu Persetujuan; error mitra ada di body.
+export async function fetchCrmOrderItems(token: string, orderNumber: string): Promise<CrmOrderItems> {
+  const response = await fetch(`/v1/integration/crm/sales-orders/${encodeURIComponent(orderNumber)}/items`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  await parseOrThrow(response);
+  return (await response.json()) as CrmOrderItems;
 }
 
 async function send<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
